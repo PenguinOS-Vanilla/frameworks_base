@@ -1027,7 +1027,7 @@ public class AudioSystem
                     // The cached audio patches in AudioManager is not up-to-date.
                     // Reset audio port generation to ensure callback side can
                     // get up-to-date audio port information.
-                    AudioManager.resetAudioPortGeneration();
+                    AudioManager.resetAudioPatchPortGeneration();
                 }
             }
             // TODO receive package name from native
@@ -2381,7 +2381,7 @@ public class AudioSystem
     public static native void setAudioFlingerBinder(IBinder audioFlinger);
 
     /** @hide */
-    public static native int listAudioPorts(ArrayList<AudioPort> ports, int[] generation);
+    public static native int listAudioPorts(ArrayList<AudioPort> ports, int[] generation, int type);
     /** @hide */
     public static native int getSupportedDeviceTypes(int flags, IntArray internalDeviceTypes);
     /** @hide */
