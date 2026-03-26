@@ -62,6 +62,7 @@ import android.util.Pair;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.content.FileSystemProvider;
+import com.android.internal.content.storage.flags.Flags;
 import com.android.internal.util.IndentingPrintWriter;
 
 import java.io.File;
@@ -385,6 +386,12 @@ public class ExternalStorageProvider extends FileSystemProvider {
             return true;
         }
 
+        if (Flags.espPerformanceOptimizations()) {
+            final String normalizedPath =
+                    normalizeAndFilterDefaultIgnorableCodepoints(canonicalPath);
+            return isRestrictedPathFast(normalizedPath);
+        }
+
         final String rootPath;
         if (rootId.equalsIgnoreCase(ROOT_ID_PRIMARY_EMULATED)) {
             // Creates "/storage/emulated/<user-id>"
@@ -426,6 +433,38 @@ public class ExternalStorageProvider extends FileSystemProvider {
         return isRestricted;
     }
 
+    /**
+     * Checks if the given normalized path is restricted under scoped storage policies.
+     *
+     * <p>Enforces restrictions on Android/data, Android/obb, and Android/sandbox using fast
+     * string-based matching.
+     *
+     * @param normalizedPath the canonicalized and normalized path to check
+     * @return true if the path is restricted
+     */
+    private boolean isRestrictedPathFast(String normalizedPath) {
+        return matchesRestrictedPathCaseInsensitive(normalizedPath, "Android/data")
+                || matchesRestrictedPathCaseInsensitive(normalizedPath, "Android/obb")
+                || matchesRestrictedPathCaseInsensitive(normalizedPath, "Android/sandbox");
+    }
+
+    /**
+     * Checks if the given path matches a restricted path prefix.
+     *
+     * <p>Matches either the restricted path exactly or as a parent directory of the given path.
+     * Performs case-insensitive matching to ensure consistency with the underlying filesystem.
+     *
+     * @param path the normalized path to check
+     * @param restrictedPath the prefix path to match against (e.g., "Android/data")
+     * @return true if the path matches the restricted prefix
+     */
+    private boolean matchesRestrictedPathCaseInsensitive(String path, String restrictedPath) {
+        // Case-insensitive check because some volumes might be case-insensitive
+        final String lowerPath = path.toLowerCase(Locale.ROOT);
+        final String lowerRestrictedPath = restrictedPath.toLowerCase(Locale.ROOT);
+        return lowerPath.equals(lowerRestrictedPath)
+                || lowerPath.startsWith(lowerRestrictedPath + "/");
+    }
 
     /**
      * Check that the directory is the root of storage or blocked file from tree.
