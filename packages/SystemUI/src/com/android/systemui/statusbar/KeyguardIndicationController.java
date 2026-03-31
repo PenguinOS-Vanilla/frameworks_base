@@ -134,6 +134,7 @@ import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.user.domain.interactor.UserLogoutInteractor;
 import com.android.systemui.util.AlarmTimeout;
 import com.android.systemui.util.concurrency.DelayableExecutor;
+import com.android.systemui.util.kotlin.DisposableHandles;
 import com.android.systemui.util.wakelock.SettableWakeLock;
 import com.android.systemui.util.wakelock.WakeLock;
 
@@ -187,6 +188,7 @@ public class KeyguardIndicationController {
     private ViewGroup mIndicationArea;
     private KeyguardIndicationTextView mTopIndicationView;
     private KeyguardIndicationTextView mLockScreenIndicationView;
+    private final DisposableHandles mIndicationAreaDisposables;
     private final IBatteryStats mBatteryInfo;
     private final SettableWakeLock mWakeLock;
     private final DockManager mDockManager;
@@ -376,6 +378,7 @@ public class KeyguardIndicationController {
         mWakeLock = new SettableWakeLock(
                 wakeLockBuilder.setTag("Doze:KeyguardIndication").build(), TAG);
         mBatteryInfo = iBatteryStats;
+        mIndicationAreaDisposables = new DisposableHandles();
         mUserManager = userManager;
         mExecutor = executor;
         mBackgroundExecutor = bgExecutor;
@@ -517,17 +520,25 @@ public class KeyguardIndicationController {
             mBroadcastDispatcher.registerReceiver(mBroadcastReceiver, intentFilter);
         }
 
-        collectFlow(mIndicationArea,
+        mIndicationAreaDisposables.add(collectFlow(mIndicationArea,
                 mBiometricMessageInteractor.getCoExFaceAcquisitionMsgIdsToShow(),
-                mCoExAcquisitionMsgIdsToShowCallback);
-        collectFlow(mIndicationArea, mDeviceEntryFingerprintAuthInteractor.isEngaged(),
-                mIsFingerprintEngagedCallback);
-        collectFlow(mIndicationArea,
+                mCoExAcquisitionMsgIdsToShowCallback));
+        mIndicationAreaDisposables.add(collectFlow(mIndicationArea,
+                mDeviceEntryFingerprintAuthInteractor.isEngaged(),
+                mIsFingerprintEngagedCallback));
+        mIndicationAreaDisposables.add(collectFlow(mIndicationArea,
                 mUserLogoutInteractor.isPolicyManagerLogoutEnabled(),
-                mIsPolicyManagerLogoutEnabledCallback);
-        collectFlow(mIndicationArea,
+                mIsPolicyManagerLogoutEnabledCallback));
+        mIndicationAreaDisposables.add(collectFlow(mIndicationArea,
                 mDeviceEntryBiometricSettingsInteractor.getAuthenticationFlags(),
-                mDeviceEntryBiometricSettingsInteractorCallback);
+                mDeviceEntryBiometricSettingsInteractorCallback));
+    }
+
+    public void dispose() {
+        mIndicationAreaDisposables.dispose();
+        if (mRotateTextViewController != null) {
+            mRotateTextViewController.destroy();
+        }
     }
 
     @NonNull
@@ -537,13 +548,15 @@ public class KeyguardIndicationController {
     }
 
     /**
-     * Cleanup
+     * Cleanup for tests only
      */
+    @VisibleForTesting
     public void destroy() {
         mHandler.removeCallbacksAndMessages(null);
         mHideBiometricMessageHandler.cancel();
         mHideTransientMessageHandler.cancel();
         mBroadcastDispatcher.unregisterReceiver(mBroadcastReceiver);
+        dispose();
     }
 
     public String getPowerChargingString() {
