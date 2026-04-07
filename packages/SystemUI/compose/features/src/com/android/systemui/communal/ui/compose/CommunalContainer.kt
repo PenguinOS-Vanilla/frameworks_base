@@ -50,6 +50,7 @@ import com.android.compose.animation.scene.rememberMutableSceneTransitionLayoutS
 import com.android.compose.animation.scene.transitions
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.Flags
+import com.android.systemui.blur.ui.composable.blur
 import com.android.systemui.communal.shared.model.CommunalBackgroundType
 import com.android.systemui.communal.shared.model.CommunalSceneDataSourceDelegator
 import com.android.systemui.communal.shared.model.CommunalScenes
@@ -324,13 +325,12 @@ fun ContentScope.CommunalScene(
 ) {
     val isFocusable by viewModel.isFocusable.collectAsStateWithLifecycle(initialValue = false)
     val isBlurred by viewModel.isUiBlurred.collectAsStateWithLifecycle()
-    val blurRadius = with(LocalDensity.current) { viewModel.blurRadiusPx.toDp() }
 
     Box(
         modifier =
             Modifier.element(Communal.Elements.Scrim)
                 .fillMaxSize()
-                .thenIf(isBlurred) { Modifier.blur(blurRadius) }
+                .thenIf(isBlurred) { Modifier.blur("communal") { viewModel.blurRadiusPx } }
                 .then(
                     if (isFocusable) {
                         Modifier.focusable()
