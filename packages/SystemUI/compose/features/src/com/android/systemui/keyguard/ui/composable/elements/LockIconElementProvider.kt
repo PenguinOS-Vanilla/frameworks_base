@@ -78,9 +78,9 @@ import kotlinx.coroutines.DisposableHandle
 class LockIconElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
-    @Application private val applicationScope: CoroutineScope,
-    @Main private val mainDispatcher: CoroutineDispatcher,
+    @param:ShadeDisplayAware private val context: Context,
+    @param:Application private val applicationScope: CoroutineScope,
+    @param:Main private val mainDispatcher: CoroutineDispatcher,
     private val windowManager: WindowManager,
     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
     private val featureFlags: FeatureFlagsClassic,

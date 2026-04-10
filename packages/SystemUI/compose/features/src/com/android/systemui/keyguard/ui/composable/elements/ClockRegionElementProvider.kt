@@ -64,7 +64,7 @@ import javax.inject.Inject
 class ClockRegionElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
+    @param:ShadeDisplayAware private val context: Context,
     private val keyguardClockViewModel: KeyguardClockViewModel,
     clockFace: Optional<LockscreenClockFace>,
     private val keyguardInteractor: KeyguardInteractor,

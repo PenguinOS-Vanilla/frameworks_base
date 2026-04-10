@@ -48,7 +48,7 @@ class DisableFlagsRepositoryImpl
 @Inject
 constructor(
     commandQueue: CommandQueue,
-    @DisplayAware private val thisDisplayId: Int,
+    @param:DisplayAware private val thisDisplayId: Int,
     @DisplayAware scope: CoroutineScope,
     remoteInputQuickSettingsDisabler: RemoteInputQuickSettingsDisabler,
     secureLockscreenQSDisabler: SecureLockscreenQSDisabler,

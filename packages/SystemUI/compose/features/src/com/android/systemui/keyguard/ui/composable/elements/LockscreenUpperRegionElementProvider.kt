@@ -124,8 +124,8 @@ private val FOLD_BLUR = 24.dp
 class LockscreenUpperRegionElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
-    @KeyguardBlueprintLog private val blueprintLog: LogBuffer,
+    @param:ShadeDisplayAware private val context: Context,
+    @param:KeyguardBlueprintLog private val blueprintLog: LogBuffer,
     private val viewModelFactory: LockscreenUpperRegionViewModel.Factory,
     private val keyguardClockViewModel: KeyguardClockViewModel,
     player: Optional<LockscreenPlayer>,

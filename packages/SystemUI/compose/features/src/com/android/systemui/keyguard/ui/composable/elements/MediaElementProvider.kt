@@ -51,7 +51,7 @@ import kotlin.collections.List
 class MediaElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
+    @param:ShadeDisplayAware private val context: Context,
     private val mediaViewModelFactory: KeyguardMediaViewModel.Factory,
     player: Optional<LockscreenPlayer>,
 ) : LockscreenElementProvider {
