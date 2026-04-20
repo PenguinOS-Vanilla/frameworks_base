@@ -342,7 +342,7 @@ constructor(
                     " dialog",
             )
 
-            if (!(Flags.fixDialogAnimCollapseFlicker() && openedDialog.isDialogDismissing())) {
+            if (!openedDialog.isDialogDismissing()) {
                 dialog.show()
                 return true
             } else {
