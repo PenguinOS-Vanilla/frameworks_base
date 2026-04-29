@@ -224,7 +224,7 @@ fun ContentScope.Tile(
 
         val expandable =
             if (dynamicTargetResolutionEnabled()) tile.expandable
-            else remember { Expandable(mutableSetOf()) }
+            else remember { Expandable.empty() }
         val round = tileStyle?.roundIconTiles == true
         val effectiveSquishiness: () -> Float =
             if (isHeaderTile) ({ 1f }) else squishiness
