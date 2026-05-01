@@ -290,6 +290,13 @@ flag {
 }
 
 flag {
+    name: "depth_controller_cleanup"
+    namespace: "systemui"
+    description: "Guards the cleanup of NotificationShadeDepthController and moving its logic to SceneTransitionBlurViewModel"
+    bug: "512245241"
+}
+
+flag {
     name: "delete_after_scroll_capture"
     namespace: "systemui"
     description: "Delete original screenshot if scroll capture output is saved."
