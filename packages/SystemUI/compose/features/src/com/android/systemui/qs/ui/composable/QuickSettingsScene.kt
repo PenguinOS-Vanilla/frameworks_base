@@ -46,7 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import com.android.systemui.blur.ui.composable.blur
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -229,11 +229,11 @@ private fun ContentScope.QuickSettingsScene(
     Box(
         modifier
             .fillMaxSize()
-            .blur(with(LocalDensity.current) { animatedBlurRadiusPx.toDp() })
-            .thenIf(onlyPunchHolesInThisScene) {
-                // Render the scene to an offscreen buffer so that BlendMode.DstOut only clears
-                // this scene (and not the one under it) during a scene transition.
-                Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .blur("QS-scene") { animatedBlurRadiusPx }
+            .graphicsLayer {
+                if (onlyPunchHolesInThisScene) {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
             }
     ) {
         // This is the background for the whole scene, as the elements don't necessarily provide
