@@ -134,6 +134,9 @@ constructor(
             .map { it.to == KeyguardState.DOZING || it.to == KeyguardState.AOD }
             .hydratedStateOf(false)
 
+    val isDeviceUnlocked: Boolean
+        get() = deviceUnlockedInteractor.isUnlocked
+
     /**
      * Whether to reject the transition to this ContentKey because the FalsingManager believes the
      * transition is from a false touch. If null, do not reject the current transition.

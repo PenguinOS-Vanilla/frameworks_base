@@ -22,7 +22,6 @@ import com.android.systemui.scene.shared.model.TransitionKeys.SystemCommunalTran
 import com.android.systemui.scene.shared.model.TransitionKeys.ToAlwaysOnDisplay
 import com.android.systemui.scene.shared.model.TransitionKeys.ToSplitShade
 import com.android.systemui.scene.ui.composable.transitions.aodToGoneTransition
-import com.android.systemui.scene.ui.composable.transitions.bouncerToGoneTransition
 import com.android.systemui.scene.ui.composable.transitions.bouncerToLockscreenTransition
 import com.android.systemui.scene.ui.composable.transitions.communalToGoneTransition
 import com.android.systemui.scene.ui.composable.transitions.communalToQuickSettingsTransition
@@ -432,7 +431,6 @@ class SceneContainerTransitions(
             to(Overlays.QuickActions) { toQuickActionsTransition() }
 
             sharedBouncerTransitions(toBouncerTransitionViewModel = toBouncerTransitionViewModel)
-            from(Overlays.Bouncer, to = Scenes.Gone) { bouncerToGoneTransition() }
             from(Scenes.Dream, to = Overlays.Bouncer) {
                 toBouncerTransition(viewModel = toBouncerTransitionViewModel)
             }
