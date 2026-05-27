@@ -248,7 +248,7 @@ private fun InternalSceneContainer(
     }
 
     if (DepthControllerCleanupFlag.isEnabled) {
-        WindowBackgroundBlur(viewModel.blurViewModel, state.transitionState)
+        WindowBackgroundBlur(viewModel.blurViewModel, state)
     } else {
         ObserveReads {
             val transitionState = state.transitionState
