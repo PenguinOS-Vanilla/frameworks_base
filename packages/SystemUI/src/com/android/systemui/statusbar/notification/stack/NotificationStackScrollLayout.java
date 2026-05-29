@@ -3620,9 +3620,7 @@ public class NotificationStackScrollLayout
         if (!animationsEnabled) {
             mSwipedOutViews.clear();
             mChildrenToRemoveAnimated.clear();
-            clearTemporaryViewsInGroup(
-                    /* viewGroup = */ this,
-                    /* reason = */ "setAnimationsEnabled");
+            clearTemporaryViews();
         }
     }
 
