@@ -1813,7 +1813,6 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         boolean cropExists = wallpaper.cropExists();
         if (sourceExists) wallpaper.getWallpaperFile().delete();
         if (cropExists) wallpaper.getCropFile().delete();
-        WallpaperUtils.clearDefaultWallpaperCrops();
 
         return sourceExists || cropExists;
     }
