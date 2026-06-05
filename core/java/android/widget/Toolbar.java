@@ -144,6 +144,7 @@ public class Toolbar extends ViewGroup {
     private ImageView mLogoView;
 
     private Drawable mCollapseIcon;
+    private int mCollapseIconResId;
     private CharSequence mCollapseDescription;
     private ImageButton mCollapseButtonView;
     View mExpandedActionView;
@@ -295,7 +296,7 @@ public class Toolbar extends ViewGroup {
         mContentInsetEndWithActions = a.getDimensionPixelOffset(
                 R.styleable.Toolbar_contentInsetEndWithActions, RtlSpacingHelper.UNDEFINED);
 
-        mCollapseIcon = a.getDrawable(R.styleable.Toolbar_collapseIcon);
+        mCollapseIconResId = a.getResourceId(R.styleable.Toolbar_collapseIcon, 0);
         mCollapseDescription = a.getText(R.styleable.Toolbar_collapseContentDescription);
 
         final CharSequence title = a.getText(R.styleable.Toolbar_title);
@@ -1087,7 +1088,8 @@ public class Toolbar extends ViewGroup {
     @InspectableProperty
     @Nullable
     public Drawable getCollapseIcon() {
-        return mCollapseButtonView != null ? mCollapseButtonView.getDrawable() : null;
+        return mCollapseButtonView != null
+                ? mCollapseButtonView.getDrawable() : getDefaultCollapseIcon();
     }
 
     /**
@@ -1116,10 +1118,10 @@ public class Toolbar extends ViewGroup {
      */
     public void setCollapseIcon(@Nullable Drawable icon) {
         if (icon != null) {
-            ensureCollapseButtonView();
+            ensureCollapseButtonView(icon);
             mCollapseButtonView.setImageDrawable(icon);
         } else if (mCollapseButtonView != null) {
-            mCollapseButtonView.setImageDrawable(mCollapseIcon);
+            mCollapseButtonView.setImageDrawable(getDefaultCollapseIcon());
         }
     }
 
@@ -1500,10 +1502,21 @@ public class Toolbar extends ViewGroup {
         }
     }
 
+    private Drawable getDefaultCollapseIcon() {
+        if (mCollapseIcon == null && mCollapseIconResId != 0) {
+            mCollapseIcon = getContext().getDrawable(mCollapseIconResId);
+        }
+        return mCollapseIcon;
+    }
+
     private void ensureCollapseButtonView() {
+        ensureCollapseButtonView(getDefaultCollapseIcon());
+    }
+
+    private void ensureCollapseButtonView(Drawable icon) {
         if (mCollapseButtonView == null) {
             mCollapseButtonView = new ImageButton(getContext(), null, 0, mNavButtonStyle);
-            mCollapseButtonView.setImageDrawable(mCollapseIcon);
+            mCollapseButtonView.setImageDrawable(icon);
             mCollapseButtonView.setContentDescription(mCollapseDescription);
             final LayoutParams lp = generateDefaultLayoutParams();
             lp.gravity = Gravity.START | (mButtonGravity & Gravity.VERTICAL_GRAVITY_MASK);
