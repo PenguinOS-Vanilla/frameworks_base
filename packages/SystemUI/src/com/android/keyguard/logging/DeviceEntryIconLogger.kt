@@ -45,6 +45,7 @@ constructor(@param:DeviceEntryIconLog private val logBuffer: LogBuffer) {
         handleTouchesForSecureLockDeviceBiometricAuth: Boolean,
         alternateBouncerVisible: Boolean,
         hideAffordancesRequest: Boolean,
+        isDozingAndScreenOffUdfpsEnabled: Boolean,
     ) {
         logBuffer.log(
             "DeviceEntryUdfpsTouchOverlay",
@@ -55,11 +56,13 @@ constructor(@param:DeviceEntryIconLog private val logBuffer: LogBuffer) {
                 bool3 = hideAffordancesRequest
                 bool4 = shouldHandleTouches
                 bool5 = handleTouchesForSecureLockDeviceBiometricAuth
+                str1 = isDozingAndScreenOffUdfpsEnabled.toString()
             },
             {
                 "shouldHandleTouches=$bool4 canTouchDeviceEntryViewAlpha=$bool1 " +
                     "alternateBouncerVisible=$bool2 hideAffordancesRequest=$bool3 " +
-                    "handleTouchesForSecureLockDeviceBiometricAuth=$bool5 "
+                    "handleTouchesForSecureLockDeviceBiometricAuth=$bool5 " +
+                    "isDozingAndScreenOffUdfpsEnabled=$str1"
             },
         )
     }
