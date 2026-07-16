@@ -2307,4 +2307,6 @@
     <dimen name="usb_device_dialog_button_background_radius_full">360dp</dimen>
     <!-- Usb Device Dialog values end -->
 
+    <!-- The alpha of the scrim behind lockscreen which dims the wallpaper. -->
+    <item name="lockscreen_behind_scrim_alpha" format="float" type="dimen">0.20</item>
 </resources>
