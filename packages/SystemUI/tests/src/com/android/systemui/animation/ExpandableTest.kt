@@ -26,6 +26,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.headline.shared.HeadlineHunAnimation
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.testKosmos
@@ -33,6 +34,7 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
@@ -54,7 +56,9 @@ class ExpandableTest : SysuiTestCase() {
     @Before
     fun setUp() {
         source1 = mock()
+        whenever(source1.priority).thenReturn(TransitionSource.Priority.LOW)
         source2 = mock()
+        whenever(source2.priority).thenReturn(TransitionSource.Priority.HIGH)
         expandable = Expandable.empty()
     }
 
@@ -199,6 +203,36 @@ class ExpandableTest : SysuiTestCase() {
             var internalController = controller!!.createTransitionController()
             internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
             assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+            internalController.onTransitionAnimationProgress(
+                state =
+                    TransitionAnimator.State(
+                            left = 0,
+                            top = 0,
+                            right = 100,
+                            bottom = 100,
+                            topCornerRadius = 40f,
+                            bottomCornerRadius = 40f,
+                        )
+                        .apply { visible = false },
+                progress = 0.5f,
+                linearProgress = 0.5f,
+            )
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+            internalController.onTransitionAnimationProgress(
+                state =
+                    TransitionAnimator.State(
+                            left = 0,
+                            top = 0,
+                            right = 100,
+                            bottom = 100,
+                            topCornerRadius = 40f,
+                            bottomCornerRadius = 40f,
+                        )
+                        .apply { visible = true },
+                progress = 0.5f,
+                linearProgress = 0.5f,
+            )
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
             internalController.onTransitionAnimationEnd(isExpandingFullyAbove = true)
             assertThat(expandable.shouldBeVisible(default = true)).isTrue()
 
@@ -206,6 +240,36 @@ class ExpandableTest : SysuiTestCase() {
             assertThat(expandable.shouldBeVisible(default = true)).isFalse()
             internalController = controller!!.createTransitionController()
             internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBeVisible(default = true)).isFalse()
+            internalController.onTransitionAnimationProgress(
+                state =
+                    TransitionAnimator.State(
+                            left = 0,
+                            top = 0,
+                            right = 100,
+                            bottom = 100,
+                            topCornerRadius = 40f,
+                            bottomCornerRadius = 40f,
+                        )
+                        .apply { visible = false },
+                progress = 0.5f,
+                linearProgress = 0.5f,
+            )
+            assertThat(expandable.shouldBeVisible(default = true)).isFalse()
+            internalController.onTransitionAnimationProgress(
+                state =
+                    TransitionAnimator.State(
+                            left = 0,
+                            top = 0,
+                            right = 100,
+                            bottom = 100,
+                            topCornerRadius = 40f,
+                            bottomCornerRadius = 40f,
+                        )
+                        .apply { visible = true },
+                progress = 0.5f,
+                linearProgress = 0.5f,
+            )
             assertThat(expandable.shouldBeVisible(default = true)).isTrue()
             internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
             assertThat(expandable.shouldBeVisible(default = true)).isTrue()
@@ -275,5 +339,131 @@ class ExpandableTest : SysuiTestCase() {
             )
 
         assertThat(controller).isSameInstanceAs(mockController)
+    }
+
+    @Test
+    fun activityTransitionController_prioritizesSources() {
+        kosmos.runTest {
+            val launchCujType = 10
+            val cookie = mock<ActivityTransitionAnimator.TransitionCookie>()
+            val component = ComponentName("pkg", "cls")
+            val returnCujType = 20
+            val isEphemeral = false
+
+            // Low priority source only
+            expandable.addSource(source1)
+            expandable.activityTransitionController(
+                launchCujType,
+                cookie,
+                component,
+                returnCujType,
+                isEphemeral,
+            )
+            verify(source1)
+                .activityTransitionController(
+                    eq(launchCujType),
+                    eq(cookie),
+                    eq(component),
+                    eq(returnCujType),
+                    eq(isEphemeral),
+                )
+
+            // Low priority added first, high priority added next
+            Mockito.clearInvocations(source1, source2)
+            expandable.addSource(source2)
+            expandable.activityTransitionController(
+                launchCujType,
+                cookie,
+                component,
+                returnCujType,
+                isEphemeral,
+            )
+            verify(source2)
+                .activityTransitionController(
+                    eq(launchCujType),
+                    eq(cookie),
+                    eq(component),
+                    eq(returnCujType),
+                    eq(isEphemeral),
+                )
+
+            // High priority only
+            Mockito.clearInvocations(source1, source2)
+            expandable.removeSource(source1)
+            expandable.activityTransitionController(
+                launchCujType,
+                cookie,
+                component,
+                returnCujType,
+                isEphemeral,
+            )
+            verify(source2)
+                .activityTransitionController(
+                    eq(launchCujType),
+                    eq(cookie),
+                    eq(component),
+                    eq(returnCujType),
+                    eq(isEphemeral),
+                )
+
+            // High priority added first, low priority added next
+            Mockito.clearInvocations(source1, source2)
+            expandable.addSource(source1)
+            expandable.activityTransitionController(
+                launchCujType,
+                cookie,
+                component,
+                returnCujType,
+                isEphemeral,
+            )
+            verify(source2)
+                .activityTransitionController(
+                    eq(launchCujType),
+                    eq(cookie),
+                    eq(component),
+                    eq(returnCujType),
+                    eq(isEphemeral),
+                )
+        }
+    }
+
+    @Test
+    fun dialogTransitionController_prioritizesSources() {
+        kosmos.runTest {
+            val cujType = mock<DialogCuj>()
+
+            // Low priority source only
+            expandable.addSource(source1)
+            expandable.dialogTransitionController(cujType)
+            verify(source1).dialogTransitionController(cujType)
+
+            // Low priority added first, high priority added next
+            Mockito.clearInvocations(source1, source2)
+            expandable.addSource(source2)
+            expandable.dialogTransitionController(cujType)
+            verify(source2).dialogTransitionController(cujType)
+
+            // High priority only
+            Mockito.clearInvocations(source1, source2)
+            expandable.removeSource(source1)
+            expandable.dialogTransitionController(cujType)
+            verify(source2).dialogTransitionController(cujType)
+
+            // High priority added first, low priority added next
+            Mockito.clearInvocations(source1, source2)
+            expandable.addSource(source1)
+            expandable.dialogTransitionController(cujType)
+            verify(source2).dialogTransitionController(cujType)
+        }
+    }
+
+    @Test
+    @EnableFlags(HeadlineHunAnimation.FLAG_NAME)
+    fun testVisibilityOverrides() = kosmos.runTest {
+        expandable.markWaitingToAnimateIn()
+        assertThat(expandable.shouldBeVisible(default = true)).isFalse()
+
+        expandable.resetVisibilityOverrides()
+        assertThat(expandable.shouldBeVisible(default = true)).isTrue()
     }
 }
