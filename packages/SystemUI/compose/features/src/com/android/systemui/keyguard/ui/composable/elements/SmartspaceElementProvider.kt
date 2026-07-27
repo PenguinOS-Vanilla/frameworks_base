@@ -100,7 +100,7 @@ constructor(
             }
 
             val isWeatherEnabled: Boolean by
-                keyguardSmartspaceViewModel.isWeatherEnabled.collectAsStateWithLifecycle(false)
+                keyguardSmartspaceViewModel.isWeatherEnabled.collectAsStateWithLifecycle()
 
             LookaheadAndroidView(
                 factory = { view },
@@ -128,7 +128,7 @@ constructor(
             }
 
             val isWeatherEnabled: Boolean by
-                keyguardSmartspaceViewModel.isWeatherEnabled.collectAsStateWithLifecycle(false)
+                keyguardSmartspaceViewModel.isWeatherEnabled.collectAsStateWithLifecycle()
 
             LookaheadAndroidView(
                 factory = { view },

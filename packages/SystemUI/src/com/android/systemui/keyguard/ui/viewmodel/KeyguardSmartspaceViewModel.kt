@@ -52,7 +52,7 @@ constructor(
         get() = smartspaceController.isEnabled
 
     /** Whether the weather area is available and enabled. */
-    val isWeatherEnabled: Flow<Boolean> = smartspaceInteractor.isWeatherEnabled
+    val isWeatherEnabled: StateFlow<Boolean> = smartspaceInteractor.isWeatherEnabled
 
     /** Whether any notifications are on the lock screen (gates the weather-clock at-a-glance). */
     val areAnyNotificationsPresent: Flow<Boolean> =
