@@ -73,6 +73,7 @@ import com.android.systemui.keyguard.UserActivityNotifierKosmosKt;
 import com.android.systemui.keyguard.WakefulnessLifecycle;
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor;
 import com.android.systemui.kosmos.Kosmos;
+import com.android.systemui.kosmos.KosmosJavaAdapter;
 import com.android.systemui.log.SessionTracker;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
@@ -120,6 +121,7 @@ import javax.inject.Provider;
 @RunWithLooper(setAsMainLooper = true)
 public class UdfpsControllerTest extends SysuiTestCase {
     private final Kosmos mKosmos = testKosmos(this);
+    private final KosmosJavaAdapter mKosmosJavaAdapter = new KosmosJavaAdapter(this);
     private static final long TEST_REQUEST_ID = 70;
 
     @Rule public MockitoRule rule = MockitoJUnit.rule();
@@ -184,6 +186,7 @@ public class UdfpsControllerTest extends SysuiTestCase {
         mPowerRepository = new FakePowerRepository();
         mPowerInteractor =
                 new PowerInteractor(
+                        mKosmosJavaAdapter.getTestScope().getBackgroundScope(),
                         mPowerRepository,
                         mock(FalsingCollector.class),
                         mock(ScreenOffAnimationController.class),

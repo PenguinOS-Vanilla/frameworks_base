@@ -61,7 +61,7 @@ open class HideNotificationsInteractorTest : SysuiTestCase() {
     private val powerRepository = FakePowerRepository()
     private val powerInteractor =
         PowerInteractor(
-            applicationScope = testScope.backgroundScope,
+            applicationScope = testScope,
             repository = powerRepository,
             falsingCollector = mock(),
             screenOffAnimationController = mock(),

@@ -21,12 +21,14 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.power.data.repository.FakePowerRepository
 import com.android.systemui.statusbar.phone.ScreenOffAnimationController
 import com.android.systemui.util.mockito.mock
+import kotlinx.coroutines.test.TestScope
 
 object PowerInteractorFactory {
     @JvmOverloads
     @JvmStatic
     fun create(
-        repository: FakePowerRepository = FakePowerRepository(),
+        testScope: TestScope = TestScope(),
+        repository: FakePowerRepository = FakePowerRepository(mock()),
         falsingCollector: FalsingCollector = FalsingCollectorFake(),
         screenOffAnimationController: ScreenOffAnimationController = mock(),
         statusBarStateController: StatusBarStateController = mock(),
@@ -38,12 +40,13 @@ object PowerInteractorFactory {
             statusBarStateController = statusBarStateController,
             powerInteractor =
                 PowerInteractor(
+                    applicationScope = testScope.backgroundScope,
                     repository,
                     falsingCollector,
                     screenOffAnimationController,
                     statusBarStateController,
                     mock(),
-                )
+                ),
         )
     }
 
