@@ -6152,6 +6152,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             // Layout is not needed because the window will be hidden by the fade leash.
             postDrawTransaction = null;
             skipLayout = true;
+            if (syncActive) {
+                Slog.d(TAG, "Async rotated " + this + " with sync state");
+                layoutNeeded = onSyncFinishedDrawing();
+                skipLayout = false;
+            }
         } else if (syncActive) {
             // Currently in a Sync.
             if (mWmService.mAlwaysSeqId ? (syncSeqId >= mSyncSeqId && syncSeqId >= mBufferSeqId)
