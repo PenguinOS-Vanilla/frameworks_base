@@ -213,11 +213,12 @@ object LiquidGlass {
                                 )
                         }
                         val value = mutableStateOf(read())
-                        LiquidGlassTune.start(context.applicationContext)
+                        LiquidGlassTune.start(context.applicationContext, value.value)
                         val observer =
                             object : ContentObserver(Handler(Looper.getMainLooper())) {
                                 override fun onChange(selfChange: Boolean) {
                                     value.value = read()
+                                    LiquidGlassTune.setPolling(value.value)
                                 }
                             }
                         for (key in
@@ -644,9 +645,8 @@ object LiquidGlassTune {
             }
         }
 
-    internal fun start(context: Context) {
-        handler.removeCallbacks(poll)
-        handler.post(poll)
+    internal fun start(context: Context, polling: Boolean) {
+        setPolling(polling)
         startAx(context)
         if (userResolver != null) return
         val resolver = context.contentResolver
@@ -667,6 +667,11 @@ object LiquidGlassTune {
                 UserHandle.USER_ALL,
             )
         }
+    }
+
+    internal fun setPolling(on: Boolean) {
+        handler.removeCallbacks(poll)
+        if (on) handler.post(poll)
     }
 
     // The QS look set on Penguin Laboratory's Liquid Glass page, laid over the tuned defaults.
