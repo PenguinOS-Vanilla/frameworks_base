@@ -418,7 +418,16 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     private int surfaceFor(int tintColor) {
         if (tintColor != mNormalColor || !LiquidGlass.isEnabled(getContext())) return tintColor;
-        return mHeadsUpGlass ? LiquidGlass.headsUpSurface() : LiquidGlass.viewSurface();
+        if (mHeadsUpGlass) return LiquidGlass.headsUpSurface();
+        // The COS shade is dark glass in both themes; its light theme keeps dark and accent
+        // notification text, which needs a light frost behind it to stay readable.
+        return isCosLightShade() ? COS_LIGHT_CARD_FROST : LiquidGlass.viewSurface();
+    }
+
+    private boolean isCosLightShade() {
+        return CosFeatures.isOn(getContext(), CosFeature.Shade)
+                && (getResources().getConfiguration().uiMode
+                        & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
     }
 
     private boolean glassOnBlur() {
@@ -452,12 +461,18 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     private static final float COS_HEADS_UP_BLUR_DP = 14f;
+    private static final int COS_LIGHT_CARD_MATERIAL = 8;
+    private static final int COS_LIGHT_CARD_FROST = 0xA6F2F2F2;
 
     public void setTint(int tintColor) {
         Drawable baseLayer = getBaseBackgroundLayer();
         final boolean cos = mCosMaterial != 0 && tintColor == mNormalColor;
-        final int surface = cos || (glassOnBlur() && tintColor == mNormalColor)
-                ? Color.TRANSPARENT : surfaceFor(tintColor);
+        // A light frost keeps light theme text readable on the dark shade glass and on AOD.
+        final int surface = cos
+                ? (mCosMaterial == COS_LIGHT_CARD_MATERIAL ? COS_LIGHT_CARD_FROST
+                        : Color.TRANSPARENT)
+                : glassOnBlur() && tintColor == mNormalColor
+                        ? Color.TRANSPARENT : surfaceFor(tintColor);
         if (notificationRowTransparency()) {
             ((GradientDrawable) baseLayer.mutate()).setColor(surface);
         } else {
