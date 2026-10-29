@@ -88,6 +88,12 @@ object LockscreenElementKeys {
                 fromContentZIndex: Long,
                 toContentZIndex: Long,
             ): ContentKey {
+                // When only one side hosts the element, keep it there.
+                val inFrom = transition.fromContent in contents
+                val inTo = transition.toContent in contents
+                if (inFrom != inTo) {
+                    return if (inFrom) transition.fromContent else transition.toContent
+                }
                 return HighestZIndexContentPicker.contentDuringTransition(
                     element,
                     transition,
