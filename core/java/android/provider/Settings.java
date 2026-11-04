@@ -7381,6 +7381,30 @@ public final class Settings {
         public static final String FORCE_FULLSCREEN_CUTOUT_APPS = "force_full_screen_cutout_apps";
 
         /**
+         * Show the status bar network speed indicator. 0 = disabled, 1 = enabled.
+         * @hide
+         */
+        public static final String NETWORK_SPEED_ENABLED = "network_speed_enabled";
+
+        /**
+         * Hide the network speed indicator when no bytes are transferred.
+         * @hide
+         */
+        public static final String NETWORK_SPEED_AUTO_HIDE = "network_speed_auto_hide";
+
+        /**
+         * Network speed placement. 0 = left, 1 = right (default).
+         * @hide
+         */
+        public static final String NETWORK_SPEED_POSITION = "network_speed_position";
+
+        /**
+         * Network speed layout. 0 = single line, 1 = dual line (default).
+         * @hide
+         */
+        public static final String NETWORK_SPEED_LAYOUT = "network_speed_layout";
+
+        /**
          * Whether to show the battery info on the lockscreen while charging
          * @hide
          */
