@@ -43,6 +43,7 @@ import androidx.annotation.VisibleForTesting;
 
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.internal.util.ContrastColorUtil;
+import com.android.systemui.penguin.LockscreenStack;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.penguin.CosFeature;
@@ -89,6 +90,12 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private BackgroundBlurDrawable mBackgroundBlurDrawable;
     // When true, the blur region is forced to alpha 0 (dropped from the aggregator) but kept around.
     private boolean mBlurRegionSuppressed;
+    private float mBlurRegionFade = 1f;
+    /** Re-tints the card when the media artwork starts or stops covering its window blur. */
+    private final Runnable mArtListener = () -> {
+        // A background not set up yet takes the art state when it is.
+        if (mBackground != null) setTint(mTintColor != 0 ? mTintColor : mNormalColor);
+    };
     @VisibleForTesting
     protected View.OnAttachStateChangeListener mOnAttachStateChangeListener;
 
@@ -263,7 +270,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     private void drawGlassRim(Canvas canvas, Rect bounds) {
         if (bounds == null || !LiquidGlass.isEnabled(getContext())
-                || (mCosMaterial != 0 && mBackgroundBlurDrawable != null)) {
+                || (mCosMaterial != 0 && mBackgroundBlurDrawable != null && !artCoversBlur())) {
             return;
         }
         mGlassBounds.set(bounds);
@@ -377,9 +384,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                                         NotificationBackgroundView.this);
                                 updateCosMaterial();
                                 setTint(mTintColor != 0 ? mTintColor : mNormalColor);
-                                if (mBlurRegionSuppressed) {
-                                    mBackgroundBlurDrawable.setAlpha(0);
-                                }
+                                mBackgroundBlurDrawable.setAlpha(blurRegionAlpha());
 
                                 updateBackgroundRadii();
                                 invalidate();
@@ -430,6 +435,23 @@ public class NotificationBackgroundView extends View implements Dumpable,
                         & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /** Whether the lock screen media artwork hides the window blur behind this card. */
+    private boolean artCoversBlur() {
+        return mBackgroundBlurDrawable != null && LockscreenStack.getArtShowing();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        LockscreenStack.addArtListener(mArtListener);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        LockscreenStack.removeArtListener(mArtListener);
+        super.onDetachedFromWindow();
+    }
+
     private boolean glassOnBlur() {
         return mBackgroundBlurDrawable != null && LiquidGlass.isEnabled(getContext());
     }
@@ -468,11 +490,13 @@ public class NotificationBackgroundView extends View implements Dumpable,
         Drawable baseLayer = getBaseBackgroundLayer();
         final boolean cos = mCosMaterial != 0 && tintColor == mNormalColor;
         // A light frost keeps light theme text readable on the dark shade glass and on AOD.
-        final int surface = cos
-                ? (mCosMaterial == COS_LIGHT_CARD_MATERIAL ? COS_LIGHT_CARD_FROST
-                        : Color.TRANSPARENT)
-                : glassOnBlur() && tintColor == mNormalColor
-                        ? Color.TRANSPARENT : surfaceFor(tintColor);
+        final int surface = artCoversBlur()
+                ? surfaceFor(tintColor)
+                : cos
+                        ? (mCosMaterial == COS_LIGHT_CARD_MATERIAL ? COS_LIGHT_CARD_FROST
+                                : Color.TRANSPARENT)
+                        : glassOnBlur() && tintColor == mNormalColor
+                                ? Color.TRANSPARENT : surfaceFor(tintColor);
         if (notificationRowTransparency()) {
             ((GradientDrawable) baseLayer.mutate()).setColor(surface);
         } else {
@@ -579,7 +603,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mBackground.setAlpha(drawableAlpha);
         if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setAlpha(mBlurRegionSuppressed ? 0 : drawableAlpha);
+            mBackgroundBlurDrawable.setAlpha(blurRegionAlpha());
         }
     }
 
@@ -590,9 +614,25 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mBlurRegionSuppressed = suppressed;
         if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setAlpha(suppressed ? 0 : mDrawableAlpha);
+            mBackgroundBlurDrawable.setAlpha(blurRegionAlpha());
             invalidate();
         }
+    }
+
+    /** Fades the blur region with the stack, which it cannot inherit. */
+    public void setBlurRegionFade(float fade) {
+        if (mBlurRegionFade == fade) {
+            return;
+        }
+        mBlurRegionFade = fade;
+        if (mBackgroundBlurDrawable != null) {
+            mBackgroundBlurDrawable.setAlpha(blurRegionAlpha());
+            invalidate();
+        }
+    }
+
+    private int blurRegionAlpha() {
+        return mBlurRegionSuppressed ? 0 : Math.round(mDrawableAlpha * mBlurRegionFade);
     }
 
     /**
@@ -682,6 +722,18 @@ public class NotificationBackgroundView extends View implements Dumpable,
             setDrawableAlpha(mDrawableAlpha);
         }
         invalidate();
+    }
+
+    /** One line of the card glass state, for the stack dump. */
+    public String glassState() {
+        return "blur=" + (mBackgroundBlurDrawable != null)
+                + " material=" + mCosMaterial
+                + " headsUpGlass=" + mHeadsUpGlass
+                + " art=" + LockscreenStack.getArtShowing()
+                + " suppressed=" + mBlurRegionSuppressed
+                + " fade=" + mBlurRegionFade
+                + " drawableAlpha=" + mDrawableAlpha
+                + " tint=" + Integer.toHexString(mTintColor);
     }
 
     @Override
