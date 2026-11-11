@@ -410,6 +410,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 mBackgroundBlurDrawable.setCallback(null);
             }
             mBackgroundBlurDrawable = null;
+            mCosMaterial = 0;
+            if (mBackground != null) {
+                setTint(mTintColor != 0 ? mTintColor : mNormalColor);
+            }
+            invalidate();
         }
     }
 
@@ -488,7 +493,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     public void setTint(int tintColor) {
         Drawable baseLayer = getBaseBackgroundLayer();
-        final boolean cos = mCosMaterial != 0 && tintColor == mNormalColor;
+        // The COS material is drawn by the window blur: a card that has lost its blur (moved
+        // from the lock screen into the shade) needs its own fill again.
+        final boolean cos = mCosMaterial != 0 && mBackgroundBlurDrawable != null
+                && tintColor == mNormalColor;
         // A light frost keeps light theme text readable on the dark shade glass and on AOD.
         final int surface = artCoversBlur()
                 ? surfaceFor(tintColor)
