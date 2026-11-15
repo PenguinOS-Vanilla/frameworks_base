@@ -219,8 +219,8 @@ class LockscreenContent(
                         (layoutState.currentTransition as? TransitionState.Transition.ChangeScene)
                             ?.takeIf { it.fromContent == contentKey }
                             ?.progress ?: 0f
-                    val away = max(covered(), leaving.coerceIn(0f, 1f))
-                    fold + (1f - fold) * away
+                    val away = max(shaded(), leaving.coerceIn(0f, 1f))
+                    (fold + (1f - fold) * away) * (1f - overlaid { it == Overlays.Bouncer })
                 }
                 .collect { NowBarStack.alpha.value = it }
         }
