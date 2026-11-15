@@ -79,7 +79,21 @@ constructor(
         listenForDozingToDreaming()
         listenForDozingToGoneViaBiometrics()
         listenForWakeFromDozing()
+        listenForDozingToAod()
         listenForTransitionToCamera(scope, keyguardInteractor)
+    }
+
+    /** AOD can become available while the screen stays off, so show the AOD UI. */
+    private fun listenForDozingToAod() {
+        scope.launch {
+            keyguardInteractor.isAodAvailable
+                .filterRelevantKeyguardStateAnd { isAodAvailable -> isAodAvailable }
+                .collect {
+                    if (!powerInteractor.isInteractive.value) {
+                        startTransitionTo(KeyguardState.AOD, ownerReason = "isAodAvailable")
+                    }
+                }
+        }
     }
 
     private fun canDismissLockscreen(): Boolean {
