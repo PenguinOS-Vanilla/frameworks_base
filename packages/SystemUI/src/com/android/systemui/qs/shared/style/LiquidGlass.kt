@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.toSize
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.penguin.CosFeature
-import com.android.systemui.penguin.CosFeatures
 import com.android.systemui.penguin.rememberCosFeature
 import com.android.systemui.res.R
 import kotlin.math.abs
@@ -145,8 +144,7 @@ object LiquidGlass {
 
     /** Whether the shade header and empty-shade text stay white in the light theme. */
     @JvmStatic
-    fun whiteShadeContent(context: Context): Boolean =
-        isEnabled(context) || CosFeatures.isOn(context, CosFeature.Shade)
+    fun whiteShadeContent(context: Context): Boolean = isEnabled(context)
 
     @JvmStatic
     fun notificationGap(res: Resources, default: Int): Int =
