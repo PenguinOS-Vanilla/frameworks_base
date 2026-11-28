@@ -72,6 +72,8 @@ class WallpaperController {
     private WindowState mWallpaperTarget = null;
 
     private float mLastWallpaperZoomOut = 0;
+    // Launcher and SystemUI report the zoom every frame; ignore steps too small to show.
+    private static final float WALLPAPER_ZOOM_EPSILON = 0.003f;
 
     // Whether COMMAND_FREEZE was dispatched.
     private boolean mLastFrozen = false;
@@ -424,13 +426,26 @@ class WallpaperController {
     }
 
     void setWallpaperZoomOut(WindowState window, float zoom) {
-        if (Float.compare(window.mWallpaperZoomOut, zoom) != 0) {
-            window.mWallpaperZoomOut = zoom;
-            computeLastWallpaperZoomOut();
-            for (int i = mWallpaperTokens.size() - 1; i >= 0; i--) {
-                final WallpaperWindowToken token = mWallpaperTokens.get(i);
-                token.updateWallpaperOffset();
-            }
+        if (Float.compare(window.mWallpaperZoomOut, zoom) == 0) {
+            return;
+        }
+        // Always land exactly on the ends so the wallpaper never stays slightly zoomed.
+        final boolean atEnd = zoom == 0f || zoom == 1f;
+        if (!atEnd && window.mWallpaperZoomOut >= 0f
+                && Math.abs(window.mWallpaperZoomOut - zoom) < WALLPAPER_ZOOM_EPSILON) {
+            return;
+        }
+        final float oldMaxZoom = mLastWallpaperZoomOut;
+        window.mWallpaperZoomOut = zoom;
+        computeLastWallpaperZoomOut();
+        // The wallpaper only follows the largest zoom, so skip the offset updates (and their
+        // surface transactions) when another window still holds the maximum.
+        if (Float.compare(oldMaxZoom, mLastWallpaperZoomOut) == 0) {
+            return;
+        }
+        for (int i = mWallpaperTokens.size() - 1; i >= 0; i--) {
+            final WallpaperWindowToken token = mWallpaperTokens.get(i);
+            token.updateWallpaperOffset();
         }
     }
 
