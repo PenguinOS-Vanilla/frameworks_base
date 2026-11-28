@@ -75,10 +75,34 @@ constructor(
 
     override fun start() {
         listenForAodToAwake()
+        listenForAodToGoneViaBiometrics()
         listenForAodToOccluded()
         listenForAodToPrimaryBouncer()
         listenForAodToDozing()
         listenForTransitionToCamera(scope, keyguardInteractor)
+    }
+
+    private fun listenForAodToGoneViaBiometrics() {
+        if (KeyguardWmStateRefactor.isEnabled) {
+            return
+        }
+
+        scope.launch("$TAG#listenForAodToGoneViaBiometrics") {
+            powerInteractor.isAwake
+                .filterRelevantKeyguardStateAnd { it }
+                .collect {
+                    val biometricUnlockMode = keyguardInteractor.biometricUnlockState.value.mode
+                    if (isWakeAndDismiss(biometricUnlockMode)) {
+                        if (!SceneContainerFlag.isEnabled) {
+                            startTransitionTo(
+                                toState = KeyguardState.GONE,
+                                modeOnCanceled = TransitionModeOnCanceled.REVERSE,
+                                ownerReason = "biometric wake and unlock",
+                            )
+                        }
+                    }
+                }
+        }
     }
 
     /** AOD went away while the screen stays off (the shake window ended): back to dozing. */
