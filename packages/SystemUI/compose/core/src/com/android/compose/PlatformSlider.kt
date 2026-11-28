@@ -21,7 +21,6 @@ package com.android.compose
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -48,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
@@ -276,38 +276,47 @@ private fun TrackBackground(
             colors.getIndicatorColor(enabled),
             label = "PlatformSliderIndicatorColorAnimation",
         )
-    Canvas(modifier.fillMaxSize()) {
-        val trackCornerRadius = CornerRadius(size.height / 2, size.height / 2)
-        val trackPath = Path()
-        trackPath.addRoundRect(
-            RoundRect(
-                left = 0f,
-                top = 0f,
-                right = drawingState.totalWidth,
-                bottom = drawingState.totalHeight,
-                cornerRadius = trackCornerRadius,
-            )
-        )
-        drawPath(path = trackPath, color = trackColor)
-
-        val indicatorCornerRadius = CornerRadius(indicatorRadiusDp.toPx(), indicatorRadiusDp.toPx())
-        clipPath(trackPath) {
-            val indicatorPath = Path()
-            indicatorPath.addRoundRect(
-                RoundRect(
-                    left = drawingState.indicatorLeft,
-                    top = drawingState.indicatorTop,
-                    right = drawingState.indicatorRight,
-                    bottom = drawingState.indicatorBottom,
-                    topLeftCornerRadius = trackCornerRadius,
-                    topRightCornerRadius = indicatorCornerRadius,
-                    bottomRightCornerRadius = indicatorCornerRadius,
-                    bottomLeftCornerRadius = trackCornerRadius,
-                )
-            )
-            drawPath(path = indicatorPath, color = indicatorColor)
+    // Build the paths once per size/state change instead of on every redraw: the QS panel is
+    // redrawn every frame while the shade is dragged. Colours are read only in the draw
+    // phase so their animations do not rebuild the paths.
+    Spacer(
+        modifier.fillMaxSize().drawWithCache {
+            val trackCornerRadius = CornerRadius(size.height / 2, size.height / 2)
+            val trackPath =
+                Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = 0f,
+                            top = 0f,
+                            right = drawingState.totalWidth,
+                            bottom = drawingState.totalHeight,
+                            cornerRadius = trackCornerRadius,
+                        )
+                    )
+                }
+            val indicatorCornerRadius =
+                CornerRadius(indicatorRadiusDp.toPx(), indicatorRadiusDp.toPx())
+            val indicatorPath =
+                Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = drawingState.indicatorLeft,
+                            top = drawingState.indicatorTop,
+                            right = drawingState.indicatorRight,
+                            bottom = drawingState.indicatorBottom,
+                            topLeftCornerRadius = trackCornerRadius,
+                            topRightCornerRadius = indicatorCornerRadius,
+                            bottomRightCornerRadius = indicatorCornerRadius,
+                            bottomLeftCornerRadius = trackCornerRadius,
+                        )
+                    )
+                }
+            onDrawBehind {
+                drawPath(path = trackPath, color = trackColor)
+                clipPath(trackPath) { drawPath(path = indicatorPath, color = indicatorColor) }
+            }
         }
-    }
+    )
 }
 
 /** Measures track components sizes and calls [onDrawingStateMeasured] when it's done. */
