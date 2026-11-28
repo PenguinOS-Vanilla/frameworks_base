@@ -73,6 +73,7 @@ import com.android.systemui.shade.ui.composable.LocalStatusIconContext
 import com.android.systemui.shade.ui.composable.rememberStatusIconContext
 import com.android.systemui.statusbar.notification.stack.ui.view.SharedNotificationContainer
 import com.android.systemui.statusbar.phone.ui.TintedIconManager
+import com.android.systemui.util.InteractionBoost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 
@@ -152,6 +153,9 @@ object SceneWindowRootViewBinder {
                                 sceneTransitionLatencyMonitor = sceneTransitionLatencyMonitor,
                                 tintedIconManagerFactory = tintedIconManagerFactory,
                                 onTransitionStart = { transition, animationScope ->
+                                    // Shade, QS and bouncer transitions are the heaviest
+                                    // SystemUI frames: ask the power HAL to ramp up for them.
+                                    InteractionBoost.request(SCENE_TRANSITION_BOOST_MS)
                                     bouncerSceneTransitionCoordinator
                                         ?.onMainContainerTransitionStart(transition, animationScope)
                                     val isLockscreen = transition.toContent == Scenes.Lockscreen
@@ -418,3 +422,5 @@ object SceneWindowRootViewBinder {
 
     private const val TAG = "SceneWindowRootViewBinder"
 }
+
+private const val SCENE_TRANSITION_BOOST_MS = 500
