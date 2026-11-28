@@ -674,7 +674,7 @@ public class WallpaperCropper {
                     GLHelper.getMaxTextureSize());
             float minimumSampleSize = Math.max(1f, Math.max(
                     (float) cropHint.height() / maxCropSize,
-                    (float) cropHint.width()) / maxCropSize);
+                    (float) cropHint.width() / maxCropSize));
             sampleSize = Math.max(sampleSize, minimumSampleSize);
             needScale = sampleSize > 1f;
 
