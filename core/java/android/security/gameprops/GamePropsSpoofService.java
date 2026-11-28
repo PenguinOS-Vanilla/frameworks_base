@@ -36,6 +36,7 @@ import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.android.internal.util.custom.StaticFieldWriter;
 
 /**
  * Unified device-props spoofing service.
@@ -389,6 +390,7 @@ public final class GamePropsSpoofService {
 
             field.setAccessible(true);
             String oldValue = String.valueOf(field.get(null));
+            field.setAccessible(false);
             if (value.equals(oldValue)) {
                 if (mDebug) Log.d(TAG, "[" + fieldName + "]: " + value + " (unchanged)");
                 return;
@@ -405,7 +407,8 @@ public final class GamePropsSpoofService {
                 return;
             }
 
-            field.set(null, newValue);
+            // Build fields are static final: a plain Field.set is refused by ART.
+            StaticFieldWriter.set(field, newValue);
             if (mDebug) Log.d(TAG, "[" + packageName + "][" + fieldName + "]: "
                     + oldValue + " → " + value);
 
