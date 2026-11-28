@@ -598,6 +598,10 @@ public class CachedAppOptimizer {
     private volatile boolean mUseCompaction = DEFAULT_USE_COMPACTION;
     private volatile boolean mDebugCompaction = DEBUG_COMPACTION;
     private volatile boolean mUseFreezer = false; // set to DEFAULT in init()
+    // Full compaction competes with the UI for CPU and memory bandwidth, so apps frozen
+    // while the screen is on are left alone; AOSP already cancels pending compactions
+    // on screen on for the same reason.
+    private volatile boolean mIsAwake = true;
     @GuardedBy("this")
     private int mFreezerDisableCount = 1; // Freezer is initially disabled, until enabled
     public volatile int  mCompactionPriority = Process.THREAD_GROUP_BACKGROUND;
@@ -1765,6 +1769,7 @@ public class CachedAppOptimizer {
     }
 
     void onWakefulnessChanged(int wakefulness) {
+        mIsAwake = wakefulness == PowerManagerInternal.WAKEFULNESS_AWAKE;
         if(wakefulness == PowerManagerInternal.WAKEFULNESS_AWAKE) {
             if (useCompaction()) {
                 // Remove any pending compaction we may have scheduled to happen while screen was
@@ -1826,7 +1831,7 @@ public class CachedAppOptimizer {
      * Callback received after a process has been frozen.
      */
     void onProcessFrozen(ProcessRecord frozenProc) {
-        if (useCompaction()) {
+        if (useCompaction() && !mIsAwake) {
             synchronized (mProcLock) {
                 // only full-compact if process is cached
                 if (frozenProc.getSetAdj() >= mCompactThrottleMinOomAdj) {
