@@ -1035,6 +1035,7 @@ public class WindowManagerService extends IWindowManager.Stub
         void loadSettings() {
             updateMaximumObscuringOpacityForTouch();
             updateDisableSecureWindows();
+            mWindowIgnoreSecure = readWindowIgnoreSecure();
             updateMagnifyIme();
         }
 
@@ -1146,7 +1147,12 @@ public class WindowManagerService extends IWindowManager.Stub
         }
 
         void updateWindowIgnoreSecure() {
+            final boolean windowIgnoreSecure = readWindowIgnoreSecure();
+            if (mWindowIgnoreSecure == windowIgnoreSecure) {
+                return;
+            }
             synchronized (mGlobalLock) {
+                mWindowIgnoreSecure = windowIgnoreSecure;
                 mRoot.refreshSecureSurfaceState();
             }
         }
@@ -1356,6 +1362,9 @@ public class WindowManagerService extends IWindowManager.Stub
     private final ScreenRecordingCallbackController mScreenRecordingCallbackController;
 
     private volatile boolean mDisableSecureWindows = false;
+    // Cached Settings.Global.WINDOW_IGNORE_SECURE: isSecureLocked() asks for it once per
+    // window on every secure surface refresh, which is too often for a settings lookup.
+    private volatile boolean mWindowIgnoreSecure = false;
 
     /** Creates an instance of the WindowManagerService for the system server. */
     public static WindowManagerService main(@NonNull final Context context,
@@ -11677,8 +11686,12 @@ public class WindowManagerService extends IWindowManager.Stub
     }
 
     boolean getDisableSecureWindows() {
+        return mWindowIgnoreSecure || mDisableSecureWindows;
+    }
+
+    private boolean readWindowIgnoreSecure() {
         return Settings.Global.getInt(mContext.getContentResolver(),
-                Settings.Global.WINDOW_IGNORE_SECURE, 0) == 1 || mDisableSecureWindows;
+                Settings.Global.WINDOW_IGNORE_SECURE, 0) == 1;
     }
 
     /**
