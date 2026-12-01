@@ -1204,11 +1204,20 @@ public class NotificationShelf extends ActivatableNotificationView {
         private boolean hasItemsInStableShelf;
         private ExpandableView firstViewInShelf;
 
+        /**
+         * The shelf places itself horizontally (see updateCenteredTranslation), so the stack must
+         * not animate it.
+         */
+        private void keepShelfTranslationX(View view) {
+            setXTranslation(view.getTranslationX());
+        }
+
         @Override
         public void applyToView(View view) {
             if (!mShowNotificationShelf) {
                 return;
             }
+            keepShelfTranslationX(view);
             super.applyToView(view);
             setIndexOfFirstViewInShelf(firstViewInShelf);
             updateAppearance();
@@ -1221,6 +1230,7 @@ public class NotificationShelf extends ActivatableNotificationView {
             if (!mShowNotificationShelf) {
                 return;
             }
+            keepShelfTranslationX(view);
             super.animateTo(view, properties);
             setIndexOfFirstViewInShelf(firstViewInShelf);
             updateAppearance();
