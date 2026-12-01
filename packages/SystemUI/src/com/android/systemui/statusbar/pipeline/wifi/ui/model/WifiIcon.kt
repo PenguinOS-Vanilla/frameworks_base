@@ -82,6 +82,7 @@ sealed interface WifiIcon : Diffable<WifiIcon> {
             model: WifiNetworkModel,
             context: Context,
             showHotspotInfo: Boolean,
+            showWifiStandard: Boolean = true,
         ): WifiIcon =
             when (model) {
                 is WifiNetworkModel.Unavailable -> Hidden
@@ -96,18 +97,19 @@ sealed interface WifiIcon : Diffable<WifiIcon> {
                             )}"
                         ),
                     )
-                is WifiNetworkModel.Active -> model.toIcon(showHotspotInfo, context)
+                is WifiNetworkModel.Active -> model.toIcon(showHotspotInfo, context, showWifiStandard)
             }
 
         private fun WifiNetworkModel.Active.toIcon(
             showHotspotInfo: Boolean,
             context: Context,
+            showWifiStandard: Boolean,
         ): Visible {
             return if (
                 !showHotspotInfo ||
                     this.hotspotDeviceType == WifiNetworkModel.HotspotDeviceType.NONE
             ) {
-                this.toBasicIcon(context)
+                this.toBasicIcon(context, showWifiStandard)
             } else {
                 val icon =
                     when (this.hotspotDeviceType) {
@@ -134,14 +136,18 @@ sealed interface WifiIcon : Diffable<WifiIcon> {
             }
         }
 
-        private fun WifiNetworkModel.Active.toBasicIcon(context: Context): Visible {
+        private fun WifiNetworkModel.Active.toBasicIcon(
+            context: Context,
+            showWifiStandard: Boolean,
+        ): Visible {
             val levelDesc = context.getString(WIFI_CONNECTION_STRENGTH[this.level])
             val wifiStandard = this.wifiStandard
 
             if (mIsWifiStandardDisplaySupported == null) {
                 initializeConfig(context)
             }
-            val isWifiStandardDisplaySupported = mIsWifiStandardDisplaySupported ?: false
+            val isWifiStandardDisplaySupported =
+                showWifiStandard && (mIsWifiStandardDisplaySupported ?: false)
 
             return if (!this.showExclamation) {
                 val icon = when (wifiStandard) {
