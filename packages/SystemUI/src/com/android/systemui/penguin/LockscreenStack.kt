@@ -34,6 +34,9 @@ object LockscreenStack {
     /** How much the expanded list covers the clock, 0 to 1; the clock region fades out with it. */
     var clockCover by mutableFloatStateOf(0f)
 
+    /** How far the bouncer covers the lock screen, 0 to 1. */
+    var bouncerCover by mutableFloatStateOf(0f)
+
     /** How far the folded stack is dragged up, in pixels (0 or less), on its way to expanding. */
     var lift by mutableFloatStateOf(0f)
 
