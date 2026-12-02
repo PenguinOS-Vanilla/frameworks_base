@@ -520,7 +520,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
             baseLayer.setTint(surface);
         }
         if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setColor(cos ? Color.TRANSPARENT : surfaceFor(tintColor));
+            // Only the blur drawable is drawn while it exists; it carries the frost itself.
+            mBackgroundBlurDrawable.setColor(
+                    cos && !artCoversBlur() ? Color.TRANSPARENT : surfaceFor(tintColor));
         }
         mTintColor = tintColor;
         setStatefulColors();
