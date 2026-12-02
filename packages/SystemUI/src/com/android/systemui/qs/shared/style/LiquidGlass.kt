@@ -824,11 +824,15 @@ private fun <T> releaseSpring() = spring<T>(dampingRatio = 0.38f, stiffness = Sp
 fun Modifier.glassPress(): Modifier = liquidGlassPress(liquidGlassEnabled())
 
 @Composable
-fun Modifier.glassRim(shape: Shape, strength: Float = 1f): Modifier =
+fun Modifier.glassRim(
+    shape: Shape,
+    strength: Float = 1f,
+    clipSideways: Boolean = false,
+): Modifier =
     when {
         !liquidGlassEnabled() -> this
-        liquidGlassCosStyle() -> glassBlurRegion(shape)
-        else -> glassBlurRegion(shape).liquidGlassRim(shape, strength)
+        liquidGlassCosStyle() -> glassBlurRegion(shape, clipSideways = clipSideways)
+        else -> glassBlurRegion(shape, clipSideways = clipSideways).liquidGlassRim(shape, strength)
     }
 
 @Composable
@@ -844,7 +848,7 @@ val LocalGlassBlurAlpha = compositionLocalOf<() -> Float> { { 1f } }
 val LocalGlassClipBottom = compositionLocalOf<() -> Float> { { Float.POSITIVE_INFINITY } }
 
 @Composable
-fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
+fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Boolean = false): Modifier {
     val view = LocalView.current
     val drawable = remember(view) { arrayOfNulls<BackgroundBlurDrawable>(1) }
     LiquidGlassTune.generation.value
@@ -890,10 +894,11 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
             // Only the vertical clip matters (a tile scrolled out of the panel must not blur
             // outside it). Sideways, the bounds of the layouts around a tile do not clip what it
             // draws: rows bowing past them in the Lunaris panel switch keep their whole glass
-            // instead of a cut-off pill.
-            val left = origin.x
+            // instead of a cut-off pill. A carousel card clipped to a thumbnail asks for its
+            // sideways clip too, or its blur covers the full card width past the carousel.
+            val left = if (clipSideways) clipped.left else origin.x
             val top = if (clipped.top <= 0.5f) minOf(clipped.top, origin.y) else clipped.top
-            val right = origin.x + coordinates.size.width
+            val right = if (clipSideways) clipped.right else origin.x + coordinates.size.width
             val bottom =
                 if (clipped.bottom >= windowHeight - 0.5f) {
                     maxOf(clipped.bottom, origin.y + coordinates.size.height)

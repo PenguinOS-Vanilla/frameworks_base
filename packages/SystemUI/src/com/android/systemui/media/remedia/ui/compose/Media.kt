@@ -968,7 +968,8 @@ private fun ContentScope.CompactCardForeground(
 @Composable
 private fun compactCardBackground(): Modifier =
     if (liquidGlassOn) {
-        Modifier.glassRim(CompactCardShape).background(LiquidGlassSurface, CompactCardShape)
+        Modifier.glassRim(CompactCardShape, clipSideways = true)
+            .background(LiquidGlassSurface, CompactCardShape)
     } else {
         Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
     }
