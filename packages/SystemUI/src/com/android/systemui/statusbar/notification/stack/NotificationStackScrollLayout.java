@@ -5840,9 +5840,12 @@ public class NotificationStackScrollLayout
      * Update colors of section headers, shade footer, and empty shade views.
      */
     void updateDecorViews() {
-        final @ColorInt int onSurface = mContext.getColor(
+        // Over Liquid Glass the shade is dark smoke in both themes, so the section headers and
+        // the empty shade read white, as in the dark theme.
+        final Context colors = LiquidGlass.whiteShadeContext(mContext);
+        final @ColorInt int onSurface = colors.getColor(
                 com.android.internal.R.color.materialColorOnSurface);
-        final @ColorInt int onSurfaceVariant = mContext.getColor(
+        final @ColorInt int onSurfaceVariant = colors.getColor(
                 com.android.internal.R.color.materialColorOnSurfaceVariant);
 
         ColorUpdateLogger colorUpdateLogger = ColorUpdateLogger.getInstance();
@@ -5859,29 +5862,10 @@ public class NotificationStackScrollLayout
         }
 
         if (mEmptyShadeView != null) {
-            // Over Liquid Glass or the COS shade the empty shade reads white, as in the dark
-            // theme, rather than dark over the glass.
-            final Configuration config = mContext.getResources().getConfiguration();
-            final boolean night = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                    == Configuration.UI_MODE_NIGHT_YES;
-            final Context colors;
-            if (!night && LiquidGlass.whiteShadeContent(mContext)) {
-                final Configuration dark = new Configuration(config);
-                dark.uiMode = (dark.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
-                        | Configuration.UI_MODE_NIGHT_YES;
-                colors = mContext.createConfigurationContext(dark);
-            } else {
-                colors = mContext;
-            }
-            final @ColorInt int emptyOnSurface = colors.getColor(
-                    com.android.internal.R.color.materialColorOnSurface);
-            final @ColorInt int emptyOnSurfaceVariant = colors.getColor(
-                    com.android.internal.R.color.materialColorOnSurfaceVariant);
             if (ShowIconInEmptyShade.isEnabled()) {
-                ((EmptyShadeIconView) mEmptyShadeView).setContentColor(emptyOnSurface);
+                ((EmptyShadeIconView) mEmptyShadeView).setContentColor(onSurface);
             } else {
-                ((EmptyShadeView) mEmptyShadeView).setTextColors(
-                        emptyOnSurface, emptyOnSurfaceVariant);
+                ((EmptyShadeView) mEmptyShadeView).setTextColors(onSurface, onSurfaceVariant);
             }
         }
     }
