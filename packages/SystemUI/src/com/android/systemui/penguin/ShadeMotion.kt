@@ -8,6 +8,9 @@ package com.android.systemui.penguin
 import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.runtime.Composable
 import com.android.compose.animation.scene.ObservableTransitionState
+import com.android.compose.animation.scene.OverlayKey
+import com.android.compose.animation.scene.SceneTransitionLayoutState
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.SceneTransitionsBuilder
 import com.android.compose.animation.scene.TransitionBuilder
 import com.android.compose.animation.scene.TransitionKey
@@ -16,6 +19,10 @@ val CosShadeSwitch = TransitionKey("CosShadeSwitch")
 
 fun ObservableTransitionState.isCosShadeSwitch(): Boolean =
     this is ObservableTransitionState.Transition && key == CosShadeSwitch
+
+/** Whether [overlay] is being pulled open or closed. */
+fun SceneTransitionLayoutState.isPullingOverlay(overlay: OverlayKey): Boolean =
+    (currentTransition as? TransitionState.Transition.ShowOrHideOverlay)?.overlay == overlay
 
 /** Part of a tablet panel switch over which the panel being left fades out. */
 const val PANEL_SWITCH_FADE_OUT_END = 0.5f

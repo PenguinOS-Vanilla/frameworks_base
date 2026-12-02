@@ -56,6 +56,7 @@ import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
 import com.android.internal.jank.InteractionJankMonitor
+import com.android.systemui.penguin.isPullingOverlay
 import com.android.systemui.clocks.ClockStyle
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.keyguard.ui.composable.elements.LockscreenElements
@@ -120,7 +121,10 @@ constructor(
         val cosShade = rememberCosFeature(CosFeature.Shade)
         val quickSettingsShown by
             remember(layoutState) {
-                derivedStateOf { Overlays.QuickSettingsShade in layoutState.currentOverlays }
+                derivedStateOf {
+                    Overlays.QuickSettingsShade in layoutState.currentOverlays &&
+                        !layoutState.isPullingOverlay(Overlays.QuickSettingsShade)
+                }
             }
         if (!isAlwaysComposedContentVisible() && !(cosShade && quickSettingsShown)) return
         val notificationStackPadding =

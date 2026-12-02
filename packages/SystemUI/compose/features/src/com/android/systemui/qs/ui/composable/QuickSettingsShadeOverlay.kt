@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.PlatformSliderDefaults
+import com.android.systemui.penguin.isPullingOverlay
 import com.android.systemui.common.shared.colors.SystemUISliderColors
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.CosShadeSwitch
@@ -174,7 +175,10 @@ constructor(
         val cosShade = rememberCosFeature(CosFeature.Shade)
         val notificationsShown by
             remember(layoutState) {
-                derivedStateOf { Overlays.NotificationsShade in layoutState.currentOverlays }
+                derivedStateOf {
+                    Overlays.NotificationsShade in layoutState.currentOverlays &&
+                        !layoutState.isPullingOverlay(Overlays.NotificationsShade)
+                }
             }
         val besideNotifications = cosShade && notificationsShown
         if (!shown && !besideNotifications) return
