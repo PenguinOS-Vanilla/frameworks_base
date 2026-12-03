@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -860,6 +861,10 @@ val LocalGlassBlurAlpha = compositionLocalOf<() -> Float> { { 1f } }
 
 val LocalGlassClipBottom = compositionLocalOf<() -> Float> { { Float.POSITIVE_INFINITY } }
 
+/** The part of the window the glass may blur, or null for no limit. */
+val LocalGlassClipWindow =
+    compositionLocalOf<() -> androidx.compose.ui.geometry.Rect?> { { null } }
+
 @Composable
 fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Boolean = false): Modifier {
     val view = LocalView.current
@@ -885,6 +890,8 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
     val originY = remember { mutableStateOf(0f) }
     val fade = LocalGlassBlurAlpha.current
     val clipBottom = LocalGlassClipBottom.current
+    val clipWindow = LocalGlassClipWindow.current
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // The COS lockscreen draws its art in this window, over anything the compositor blurs behind
     // it, so glass in front of that art is drawn here instead.
     val overArt = GlassBackdrop.drawing.value
@@ -899,6 +906,7 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
             }
     }
     return onGloballyPositioned { coordinates ->
+            placed[0] = coordinates
             val clipped = coordinates.boundsInWindow()
             val origin = coordinates.positionInWindow()
             originY.value = origin.y
@@ -933,7 +941,18 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                 }
             onDrawBehind {
                 val full = visible.value ?: androidx.compose.ui.geometry.Rect(Offset.Zero, size)
-                val shown = full.copy(bottom = minOf(full.bottom, clipBottom() - originY.value))
+                var shown = full.copy(bottom = minOf(full.bottom, clipBottom() - originY.value))
+                val window = clipWindow()
+                val coordinates = placed[0]
+                if (window != null && coordinates != null && coordinates.isAttached) {
+                    shown =
+                        shown.intersect(
+                            androidx.compose.ui.geometry.Rect(
+                                coordinates.windowToLocal(window.topLeft),
+                                coordinates.windowToLocal(window.bottomRight),
+                            )
+                        )
+                }
                 val alpha = fade().coerceIn(0f, 1f)
                 if (!allowed() || alpha < 0.01f || shown.width < 1f || shown.height < 1f) {
                     drawable[0]?.setVisible(false, false)
