@@ -84,8 +84,17 @@ constructor(
                     UNLOCK_ANIMATION_DEFAULT,
                     UserHandle.USER_CURRENT,
                 )
-                .takeIf { it == UNLOCK_ANIMATION_GLOW || it == UNLOCK_ANIMATION_RAINBOW_GLOW }
+                .takeIf { it in UNLOCK_ANIMATION_WATER..UNLOCK_ANIMATION_RAINBOW_GLOW }
                 ?: UNLOCK_ANIMATION_DEFAULT
+
+    /** Whether the water unlock ripple spreads across the whole screen, read when it started. */
+    var waterFullscreen: Boolean by mutableStateOf(false)
+        private set
+
+    /** The chosen effect could not start (no GPU surface or capture): play the default ripple. */
+    fun fallBackToDefaultUnlockAnimation() {
+        unlockAnimation = UNLOCK_ANIMATION_DEFAULT
+    }
 
     private val isRippleEnabled: Boolean
         get() = Settings.System.getIntForUser(sysuiContext.contentResolver,
@@ -166,6 +175,13 @@ constructor(
         authRippleInteractor.showUnlockRipple.collect {
             if (isRippleEnabled) {
                 unlockAnimation = selectedUnlockAnimation
+                waterFullscreen =
+                    Settings.System.getIntForUser(
+                        sysuiContext.contentResolver,
+                        WATER_FULLSCREEN_SETTING,
+                        0,
+                        UserHandle.USER_CURRENT,
+                    ) == 1
                 // The ripple draws in the shade window, which hides as soon as the device unlocks:
                 // keep it up until the animation finishes so it plays out over the unlocked screen.
                 notificationShadeWindowController.setForcePluginOpen(true, this)
@@ -199,6 +215,11 @@ constructor(
         /** The fingerprint unlock animation, with Lunaris' values (1 and 2 are its water ones). */
         const val UNLOCK_ANIMATION_SETTING = "lockscreen_unlock_animation"
         const val UNLOCK_ANIMATION_DEFAULT = 0
+        const val UNLOCK_ANIMATION_WATER = 1
+        const val UNLOCK_ANIMATION_WATERCOLOR = 2
+        const val WATER_FULLSCREEN_SETTING = "lockscreen_water_ripple_fullscreen"
+        const val WATER_DURATION_MS = 800L
+        const val WATER_FULLSCREEN_DURATION_MS = 1400L
         const val UNLOCK_ANIMATION_GLOW = 3
         const val UNLOCK_ANIMATION_RAINBOW_GLOW = 4
 

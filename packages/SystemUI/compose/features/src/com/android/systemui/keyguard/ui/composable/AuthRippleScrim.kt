@@ -16,6 +16,7 @@
 
 package com.android.systemui.keyguard.ui.composable
 
+import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.viewinterop.AndroidView
+import com.android.lunaris.waterripple.WaterRippleView
 import com.android.systemui.biometrics.GlowRippleShader
 import com.android.systemui.deviceentry.domain.interactor.AuthRippleInteractor.DwellRipplePhase
 import com.android.systemui.keyguard.ui.viewmodel.AuthRippleScrimViewModel
@@ -90,6 +93,11 @@ private fun DwellEffect(viewModel: AuthRippleScrimViewModel, modifier: Modifier 
 private fun UnlockRippleEffect(viewModel: AuthRippleScrimViewModel, modifier: Modifier = Modifier) {
     val isEnabled = viewModel.showUnlockRipple
     when (viewModel.unlockAnimation) {
+        AuthRippleScrimViewModel.UNLOCK_ANIMATION_WATER,
+        AuthRippleScrimViewModel.UNLOCK_ANIMATION_WATERCOLOR -> {
+            WaterUnlockEffect(viewModel, viewModel.unlockAnimation, modifier)
+            return
+        }
         AuthRippleScrimViewModel.UNLOCK_ANIMATION_GLOW,
         AuthRippleScrimViewModel.UNLOCK_ANIMATION_RAINBOW_GLOW -> {
             GlowUnlockEffect(
@@ -118,6 +126,54 @@ private fun UnlockRippleEffect(viewModel: AuthRippleScrimViewModel, modifier: Mo
                 )
         )
     }
+}
+
+/**
+ * L.L.E's water or watercolor effect over a live capture of the screen. It renders into its own
+ * layer, so it needs the view to be attached to the window before it starts.
+ */
+@Composable
+private fun WaterUnlockEffect(
+    viewModel: AuthRippleScrimViewModel,
+    animation: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (!viewModel.showUnlockRipple) return
+    val origin = viewModel.unlockOrigin
+    val fullscreen = viewModel.waterFullscreen
+    val duration =
+        if (fullscreen && animation == WaterRippleView.EFFECT_WATER) {
+            AuthRippleScrimViewModel.WATER_FULLSCREEN_DURATION_MS
+        } else {
+            AuthRippleScrimViewModel.WATER_DURATION_MS
+        }
+    AndroidView(
+        factory = { context ->
+            WaterRippleView(context).apply {
+                addOnAttachStateChangeListener(
+                    object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) {
+                            removeOnAttachStateChangeListener(this)
+                            playUnlock(
+                                origin.x,
+                                origin.y,
+                                duration,
+                                animation,
+                                /* highFrameRate= */ false,
+                                fullscreen,
+                                { viewModel.finishShowingUnlockRipple() },
+                                { viewModel.fallBackToDefaultUnlockAnimation() },
+                            )
+                        }
+
+                        override fun onViewDetachedFromWindow(v: View) {}
+                    }
+                )
+            }
+        },
+        modifier = modifier.fillMaxSize(),
+        onRelease = { it.cancel() },
+    )
 }
 
 /** A glow wave from the sensor across the screen, white or rainbow, for the length of its run. */
