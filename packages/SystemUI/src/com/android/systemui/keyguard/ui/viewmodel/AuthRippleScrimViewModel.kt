@@ -36,6 +36,7 @@ import com.android.systemui.deviceentry.domain.interactor.AuthRippleInteractor.D
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.NotificationShadeWindowController
 import com.android.systemui.surfaceeffects.core.dwellrippleeffect.AnimationConfig
 import com.android.systemui.surfaceeffects.core.dwellrippleeffect.DwellEffectConfig
 import com.android.systemui.surfaceeffects.core.ripple.RippleAnimationConfig
@@ -53,6 +54,7 @@ constructor(
     @Main private val sysuiContext: Context,
     private val authRippleInteractor: AuthRippleInteractor,
     keyguardInteractor: KeyguardInteractor,
+    private val notificationShadeWindowController: NotificationShadeWindowController,
 ) : HydratedActivatable() {
     private val color =
         keyguardInteractor.isDozing.map { isDozing ->
@@ -66,6 +68,24 @@ constructor(
         }
 
     private val unlockRippleOrigin = authRippleInteractor.sensorOrigin
+
+    /** Where the unlock animation starts: the sensor that unlocked the device. */
+    val unlockOrigin: PointF by unlockRippleOrigin.hydratedStateOf()
+
+    /** The unlock animation the running ripple uses, read when it started. */
+    var unlockAnimation: Int by mutableStateOf(UNLOCK_ANIMATION_DEFAULT)
+        private set
+
+    private val selectedUnlockAnimation: Int
+        get() =
+            Settings.System.getIntForUser(
+                    sysuiContext.contentResolver,
+                    UNLOCK_ANIMATION_SETTING,
+                    UNLOCK_ANIMATION_DEFAULT,
+                    UserHandle.USER_CURRENT,
+                )
+                .takeIf { it == UNLOCK_ANIMATION_GLOW || it == UNLOCK_ANIMATION_RAINBOW_GLOW }
+                ?: UNLOCK_ANIMATION_DEFAULT
 
     private val isRippleEnabled: Boolean
         get() = Settings.System.getIntForUser(sysuiContext.contentResolver,
@@ -138,12 +158,17 @@ constructor(
     fun finishShowingUnlockRipple() {
         showUnlockRipple = false
         authRippleInteractor.resetAdbTriggeredRipple()
+        notificationShadeWindowController.setForcePluginOpen(false, this)
     }
 
     override suspend fun onActivated() {
         super.onActivated()
         authRippleInteractor.showUnlockRipple.collect {
             if (isRippleEnabled) {
+                unlockAnimation = selectedUnlockAnimation
+                // The ripple draws in the shade window, which hides as soon as the device unlocks:
+                // keep it up until the animation finishes so it plays out over the unlocked screen.
+                notificationShadeWindowController.setForcePluginOpen(true, this)
                 showUnlockRipple = true
             } else {
                 finishShowingUnlockRipple()
@@ -170,6 +195,12 @@ constructor(
         const val DWELL_FADE_OUT_DURATION_MS = 83L
 
         const val RIPPLE_ANIMATION_DURATION_MS: Long = 800
+
+        /** The fingerprint unlock animation, with Lunaris' values (1 and 2 are its water ones). */
+        const val UNLOCK_ANIMATION_SETTING = "lockscreen_unlock_animation"
+        const val UNLOCK_ANIMATION_DEFAULT = 0
+        const val UNLOCK_ANIMATION_GLOW = 3
+        const val UNLOCK_ANIMATION_RAINBOW_GLOW = 4
 
         private const val DWELL_PULSE_TIME_FRACTION =
             (DWELL_PULSE_DURATION_MS.toFloat()) /

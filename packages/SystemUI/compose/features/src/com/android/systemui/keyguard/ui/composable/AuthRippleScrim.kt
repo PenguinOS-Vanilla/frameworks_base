@@ -16,14 +16,21 @@
 
 package com.android.systemui.keyguard.ui.composable
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
+import com.android.systemui.biometrics.GlowRippleShader
 import com.android.systemui.deviceentry.domain.interactor.AuthRippleInteractor.DwellRipplePhase
 import com.android.systemui.keyguard.ui.viewmodel.AuthRippleScrimViewModel
 import com.android.systemui.keyguard.ui.viewmodel.AuthRippleScrimViewModel.Companion.DWELL_FADE_OUT_DURATION_MS
@@ -82,6 +89,24 @@ private fun DwellEffect(viewModel: AuthRippleScrimViewModel, modifier: Modifier 
 @Composable
 private fun UnlockRippleEffect(viewModel: AuthRippleScrimViewModel, modifier: Modifier = Modifier) {
     val isEnabled = viewModel.showUnlockRipple
+    when (viewModel.unlockAnimation) {
+        AuthRippleScrimViewModel.UNLOCK_ANIMATION_GLOW,
+        AuthRippleScrimViewModel.UNLOCK_ANIMATION_RAINBOW_GLOW -> {
+            GlowUnlockEffect(
+                viewModel,
+                rainbow =
+                    viewModel.unlockAnimation ==
+                        AuthRippleScrimViewModel.UNLOCK_ANIMATION_RAINBOW_GLOW,
+                modifier = modifier,
+            )
+            return
+        }
+    }
+    if (viewModel.unlockRippleConfig == null) {
+        // Nothing to play: release the shade window the ripple holds open.
+        LaunchedEffect(isEnabled) { if (isEnabled) viewModel.finishShowingUnlockRipple() }
+        return
+    }
     viewModel.unlockRippleConfig?.let {
         Box(
             modifier
@@ -93,4 +118,36 @@ private fun UnlockRippleEffect(viewModel: AuthRippleScrimViewModel, modifier: Mo
                 )
         )
     }
+}
+
+/** A glow wave from the sensor across the screen, white or rainbow, for the length of its run. */
+@Composable
+private fun GlowUnlockEffect(
+    viewModel: AuthRippleScrimViewModel,
+    rainbow: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val isEnabled = viewModel.showUnlockRipple
+    val shader = remember { GlowRippleShader() }
+    val brush = remember(shader) { ShaderBrush(shader) }
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(isEnabled) {
+        if (!isEnabled) return@LaunchedEffect
+        progress.snapTo(0f)
+        progress.animateTo(
+            1f,
+            tween(durationMillis = GlowRippleShader.DURATION_MS.toInt(), easing = LinearEasing),
+        )
+        viewModel.finishShowingUnlockRipple()
+    }
+    if (!isEnabled) return
+    Box(
+        modifier.fillMaxSize().drawBehind {
+            val origin = viewModel.unlockOrigin
+            shader.setGeometry(size.width.toInt(), size.height.toInt(), origin.x, origin.y, density)
+            shader.setRainbow(rainbow)
+            shader.setProgress(progress.value)
+            drawRect(brush)
+        }
+    )
 }
