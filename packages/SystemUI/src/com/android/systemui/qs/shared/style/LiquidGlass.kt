@@ -897,6 +897,7 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
     val overArt = GlassBackdrop.drawing.value
     val rimRect = remember { RectF() }
     val rimRadii = remember { FloatArray(8) }
+    val overArtPath = remember { Path() }
     LaunchedEffect(fade, allowed) {
         androidx.compose.runtime.snapshotFlow { if (allowed()) fade().coerceIn(0f, 1f) else 0f }
             .collect { alpha ->
@@ -958,17 +959,21 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                     drawable[0]?.setVisible(false, false)
                     return@onDrawBehind
                 }
+                clippedCorners(corner, shown, size, rimRadii)
                 if (overArt) {
                     drawable[0]?.setVisible(false, false)
-                    val r = minOf(corner, shown.height / 2f)
-                    drawRoundRect(
-                        Color.White.copy(alpha = OVER_ART_FILL * alpha),
-                        shown.topLeft,
-                        shown.size,
-                        CornerRadius(r),
+                    overArtPath.reset()
+                    overArtPath.addRoundRect(
+                        androidx.compose.ui.geometry.RoundRect(
+                            shown,
+                            CornerRadius(rimRadii[0], rimRadii[1]),
+                            CornerRadius(rimRadii[2], rimRadii[3]),
+                            CornerRadius(rimRadii[4], rimRadii[5]),
+                            CornerRadius(rimRadii[6], rimRadii[7]),
+                        )
                     )
+                    drawPath(overArtPath, Color.White.copy(alpha = OVER_ART_FILL * alpha))
                     rimRect.set(shown.left, shown.top, shown.right, shown.bottom)
-                    rimRadii.fill(r)
                     drawIntoCanvas {
                         val canvas = it.nativeCanvas
                         val save = canvas.saveLayerAlpha(rimRect, (alpha * 255).toInt())
@@ -988,7 +993,16 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                 blur.setMaterial(material)
                 blur.setColor(0)
                 blur.setBlurRadius(radius)
-                blur.setCornerRadius(minOf(corner, shown.height / 2f))
+                blur.setCornerRadius(
+                    rimRadii[0],
+                    rimRadii[1],
+                    rimRadii[2],
+                    rimRadii[3],
+                    rimRadii[6],
+                    rimRadii[7],
+                    rimRadii[4],
+                    rimRadii[5],
+                )
                 blur.setAlpha((alpha * 255).toInt())
                 blur.setBounds(
                     shown.left.toInt(),
@@ -1002,6 +1016,34 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
 }
 
 private const val OVER_ART_FILL = 0.12f
+
+/**
+ * Writes the corner radii of [shown], the part of a [size] rounded rect with [corner] radius that
+ * its clip leaves, into [out] as x/y pairs from the top left, clockwise. A side the clip cuts keeps
+ * only what is left of its corners' curve, so a tile cut by a scroll edge ends in a straight edge
+ * like its contents instead of shrinking into a short pill.
+ */
+private fun clippedCorners(
+    corner: Float,
+    shown: androidx.compose.ui.geometry.Rect,
+    size: Size,
+    out: FloatArray,
+) {
+    val left = (corner - shown.left).coerceAtLeast(0f)
+    val top = (corner - shown.top).coerceAtLeast(0f)
+    val right = (corner - (size.width - shown.right)).coerceAtLeast(0f)
+    val bottom = (corner - (size.height - shown.bottom)).coerceAtLeast(0f)
+    val sx = if (left + right > shown.width) shown.width / (left + right) else 1f
+    val sy = if (top + bottom > shown.height) shown.height / (top + bottom) else 1f
+    out[0] = left * sx
+    out[1] = top * sy
+    out[2] = right * sx
+    out[3] = top * sy
+    out[4] = right * sx
+    out[5] = bottom * sy
+    out[6] = left * sx
+    out[7] = bottom * sy
+}
 
 object LiquidGlassGlyphs {
     private val bySpec =
