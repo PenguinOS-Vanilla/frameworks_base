@@ -959,7 +959,7 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                     drawable[0]?.setVisible(false, false)
                     return@onDrawBehind
                 }
-                clippedCorners(corner, shown, size, rimRadii)
+                shown = clippedCorners(corner, shown, size, rimRadii)
                 if (overArt) {
                     drawable[0]?.setVisible(false, false)
                     overArtPath.reset()
@@ -1018,31 +1018,79 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
 private const val OVER_ART_FILL = 0.12f
 
 /**
- * Writes the corner radii of [shown], the part of a [size] rounded rect with [corner] radius that
- * its clip leaves, into [out] as x/y pairs from the top left, clockwise. A side the clip cuts keeps
- * only what is left of its corners' curve, so a tile cut by a scroll edge ends in a straight edge
- * like its contents instead of shrinking into a short pill.
+ * Fits the glass of a [size] rounded rect with [corner] radius to [shown] and writes its corner
+ * radii into [out], clockwise from the top left.
  */
 private fun clippedCorners(
     corner: Float,
     shown: androidx.compose.ui.geometry.Rect,
     size: Size,
     out: FloatArray,
-) {
-    val left = (corner - shown.left).coerceAtLeast(0f)
-    val top = (corner - shown.top).coerceAtLeast(0f)
-    val right = (corner - (size.width - shown.right)).coerceAtLeast(0f)
-    val bottom = (corner - (size.height - shown.bottom)).coerceAtLeast(0f)
-    val sx = if (left + right > shown.width) shown.width / (left + right) else 1f
-    val sy = if (top + bottom > shown.height) shown.height / (top + bottom) else 1f
-    out[0] = left * sx
-    out[1] = top * sy
-    out[2] = right * sx
-    out[3] = top * sy
-    out[4] = right * sx
-    out[5] = bottom * sy
-    out[6] = left * sx
-    out[7] = bottom * sy
+): androidx.compose.ui.geometry.Rect {
+    val r = minOf(corner, size.width / 2f, size.height / 2f)
+    if (r <= 0f) {
+        out.fill(0f)
+        return shown
+    }
+    if (shown.left > 0.5f || shown.right < size.width - 0.5f) {
+        // Cut sideways (a carousel card): keep what is left of each corner's curve.
+        val left = (r - shown.left).coerceAtLeast(0f)
+        val top = (r - shown.top).coerceAtLeast(0f)
+        val right = (r - (size.width - shown.right)).coerceAtLeast(0f)
+        val bottom = (r - (size.height - shown.bottom)).coerceAtLeast(0f)
+        val sx = if (left + right > shown.width) shown.width / (left + right) else 1f
+        val sy = if (top + bottom > shown.height) shown.height / (top + bottom) else 1f
+        out[0] = left * sx
+        out[1] = top * sy
+        out[2] = right * sx
+        out[3] = top * sy
+        out[4] = right * sx
+        out[5] = bottom * sy
+        out[6] = left * sx
+        out[7] = bottom * sy
+        return shown
+    }
+    // How far the outline is in from each side at height y.
+    fun inset(y: Float): Float {
+        val d =
+            when {
+                y < r -> r - y
+                y > size.height - r -> y - (size.height - r)
+                else -> 0f
+            }.coerceIn(0f, r)
+        return r - kotlin.math.sqrt(r * r - d * d)
+    }
+    val inTop = inset(shown.top)
+    val inBottom = inset(shown.bottom)
+    // The narrowest the outline gets inside [shown]: none if it reaches the straight sides.
+    val base =
+        if (shown.top <= size.height - r && shown.bottom >= r) 0f else minOf(inTop, inBottom)
+    // Where the outline comes back out to the rect's sides, below the top and above the bottom.
+    val reach = kotlin.math.sqrt((r * r - (r - base) * (r - base)).coerceAtLeast(0f))
+    val yTop = if (inTop <= base) shown.top else (r - reach).coerceIn(shown.top, shown.bottom)
+    val yBottom =
+        if (inBottom <= base) shown.bottom
+        else (size.height - r + reach).coerceIn(shown.top, shown.bottom)
+    val rect = shown.copy(left = base, right = size.width - base)
+    var topX = inTop - base
+    var topY = yTop - shown.top
+    var bottomX = inBottom - base
+    var bottomY = shown.bottom - yBottom
+    val sx = if (2f * maxOf(topX, bottomX) > rect.width) rect.width / (2f * maxOf(topX, bottomX)) else 1f
+    val sy = if (topY + bottomY > rect.height) rect.height / (topY + bottomY) else 1f
+    topX *= sx
+    bottomX *= sx
+    topY *= sy
+    bottomY *= sy
+    out[0] = topX
+    out[1] = topY
+    out[2] = topX
+    out[3] = topY
+    out[4] = bottomX
+    out[5] = bottomY
+    out[6] = bottomX
+    out[7] = bottomY
+    return rect
 }
 
 object LiquidGlassGlyphs {
