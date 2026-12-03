@@ -96,7 +96,21 @@ object LockscreenStack {
         artListeners.forEach(Runnable::run)
     }
 
-    /** Runs [listener] on the main thread each time [artShowing] changes. */
+    /** Whether the lock screen dozes on the ambient display, where no window blur is drawn. */
+    @JvmStatic
+    @Volatile
+    var dozing = false
+        private set
+
+    /** Called on the main thread. */
+    @JvmStatic
+    fun setDozing(dozing: Boolean) {
+        if (this.dozing == dozing) return
+        this.dozing = dozing
+        artListeners.forEach(Runnable::run)
+    }
+
+    /** Runs [listener] on the main thread each time [artShowing] or [dozing] changes. */
     @JvmStatic
     fun addArtListener(listener: Runnable) {
         artListeners.add(listener)

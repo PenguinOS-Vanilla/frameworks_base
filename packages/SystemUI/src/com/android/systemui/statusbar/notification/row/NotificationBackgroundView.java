@@ -91,7 +91,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     // When true, the blur region is forced to alpha 0 (dropped from the aggregator) but kept around.
     private boolean mBlurRegionSuppressed;
     private float mBlurRegionFade = 1f;
-    /** Re-tints the card when the media artwork starts or stops covering its window blur. */
+    /** Re-tints the card when the media artwork or the ambient display hides its window blur. */
     private final Runnable mArtListener = () -> {
         // A background not set up yet takes the art state when it is.
         if (mBackground != null) setTint(mTintColor != 0 ? mTintColor : mNormalColor);
@@ -506,7 +506,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
         final boolean cos = mCosMaterial != 0 && mBackgroundBlurDrawable != null
                 && tintColor == mNormalColor;
         // A light frost keeps light theme text readable on the dark shade glass and on AOD.
-        final int surface = artCoversBlur()
+        final boolean frostHere = artCoversBlur() || (cos
+                && mCosMaterial == COS_LIGHT_CARD_MATERIAL && LockscreenStack.getDozing());
+        final int surface = frostHere
                 ? surfaceFor(tintColor)
                 : cos
                         ? (mCosMaterial == COS_LIGHT_CARD_MATERIAL ? COS_LIGHT_CARD_FROST
@@ -522,7 +524,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         if (mBackgroundBlurDrawable != null) {
             // Only the blur drawable is drawn while it exists; it carries the frost itself.
             mBackgroundBlurDrawable.setColor(
-                    cos && !artCoversBlur() ? Color.TRANSPARENT : surfaceFor(tintColor));
+                    cos && !frostHere ? Color.TRANSPARENT : surfaceFor(tintColor));
         }
         mTintColor = tintColor;
         setStatefulColors();

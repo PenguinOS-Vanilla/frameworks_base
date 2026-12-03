@@ -5919,6 +5919,7 @@ public class NotificationStackScrollLayout
             return;
         }
         mAmbientState.setDozing(dozing);
+        LockscreenStack.setDozing(dozing);
         requestChildrenUpdate();
         notifyHeightChangeListener(mShelf);
     }
