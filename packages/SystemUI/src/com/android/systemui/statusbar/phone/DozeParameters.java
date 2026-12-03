@@ -117,6 +117,7 @@ public class DozeParameters implements
     private boolean mIsQuickPickupEnabled;
     private boolean mScreenOffPeekActive;
     private boolean mUdfpsIconActive;
+    private boolean mUdfpsIconArmed;
     private boolean mUdfpsIconPulsing;
     private java.util.function.BooleanSupplier mUdfpsIconTapHandler;
     private final MutableStateFlow<Boolean> mUdfpsIconOnly = StateFlowKt.MutableStateFlow(false);
@@ -341,7 +342,7 @@ public class DozeParameters implements
      */
     public boolean getAlwaysOn() {
         return getAlwaysOnWithoutUdfpsIcon()
-                || (mUdfpsIconActive && !mBatteryController.isAodPowerSave());
+                || ((mUdfpsIconActive || mUdfpsIconArmed) && !mBatteryController.isAodPowerSave());
     }
 
     /** Whether AOD is wanted for anything other than the screen-off fingerprint icon. */
@@ -377,6 +378,19 @@ public class DozeParameters implements
         mUdfpsIconActive = active;
         updateControlScreenOff();
         dispatchAlwaysOnEvent();
+    }
+
+    /** Sets whether the next screen off shows the fingerprint icon. */
+    public void setUdfpsIconArmed(boolean armed) {
+        if (mUdfpsIconArmed == armed) {
+            return;
+        }
+        final boolean wasAlwaysOn = getAlwaysOn();
+        mUdfpsIconArmed = armed;
+        if (getAlwaysOn() != wasAlwaysOn) {
+            updateControlScreenOff();
+            dispatchAlwaysOnEvent();
+        }
     }
 
     /** Penguin: lets the doze icon controller show the fingerprint icon after a screen tap. */
@@ -592,6 +606,11 @@ public class DozeParameters implements
         if (key.equals(Settings.Secure.DOZE_ALWAYS_ON)
                 || key.equals(Settings.Secure.DOZE_PEEK)
                 || key.equals(Settings.Secure.DOZE_UDFPS_ICON)) {
+            if (key.equals(Settings.Secure.DOZE_UDFPS_ICON) && !mUdfpsIconActive) {
+                // Also the initial value at boot, before the doze icon controller has run once.
+                mUdfpsIconArmed = mAmbientDisplayConfiguration.screenOffUdfpsIconEnabled(
+                        mUserTracker.getUserId());
+            }
             updateControlScreenOff();
         }
 
@@ -647,6 +666,7 @@ public class DozeParameters implements
     public void dump(@NonNull PrintWriter pw, @NonNull String[] args) {
         pw.print("getAlwaysOn(): "); pw.println(getAlwaysOn());
         pw.print("udfpsIconActive: "); pw.println(mUdfpsIconActive);
+        pw.print("udfpsIconArmed: "); pw.println(mUdfpsIconArmed);
         pw.print("udfpsIconOnly: "); pw.println(mUdfpsIconOnly.getValue());
         pw.print("getDisplayStateSupported(): "); pw.println(getDisplayStateSupported());
         pw.print("getPulseDuration(): "); pw.println(getPulseDuration());

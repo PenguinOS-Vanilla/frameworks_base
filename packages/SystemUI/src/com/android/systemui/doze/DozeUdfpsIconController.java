@@ -119,6 +119,8 @@ public class DozeUdfpsIconController implements DozeMachine.Part {
         // Hide the rest of the AOD content before the frame for the new state is drawn, then
         // correct the doze state once every part has seen this transition.
         mDozeParameters.setUdfpsIconState(isIconWanted(), mPulsing);
+        // The doze machine decides from here on.
+        mDozeParameters.setUdfpsIconArmed(false);
         scheduleUpdate(0);
     }
 
@@ -139,6 +141,9 @@ public class DozeUdfpsIconController implements DozeMachine.Part {
             mRegistered = false;
         }
         mPulsing = false;
+        // Stay armed while awake: the next screen off picks its keyguard state before the doze
+        // service starts, and would pick the lock screen instead of AOD if the icon looked off.
+        mDozeParameters.setUdfpsIconArmed(isIconArmed());
         mDozeParameters.setUdfpsIconState(false, false);
     }
 
@@ -149,6 +154,11 @@ public class DozeUdfpsIconController implements DozeMachine.Part {
 
     private boolean isIconEnabled() {
         return mConfig.screenOffUdfpsIconEnabled(mUserTracker.getUserId());
+    }
+
+    /** Whether the icon would show on the next screen off (a tap can still add it later). */
+    private boolean isIconArmed() {
+        return mKeyguardUpdateMonitor.isUdfpsEnrolled() && isIconEnabled() && isInSchedule();
     }
 
     private boolean isIconWanted() {
