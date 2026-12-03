@@ -562,7 +562,8 @@ fun ContentScope.ShadeStatusRow(
     onDarkGlass: Boolean = false,
 ) {
     if (!onDarkGlass) {
-        ShadeStatusRowContent(viewModel, modifier, batteryTextColor = null)
+        // Liquid Glass panels are dark glass in the light theme too, like the other headers.
+        GlassShadeColors { ShadeStatusRowContent(viewModel, modifier, batteryTextColor = null) }
         return
     }
     // On a panel that is dark glass in both themes (ColorOS), the carrier text, status icons
@@ -803,6 +804,7 @@ private fun BatteryInfo(
     chipHighlightModel: ChipHighlightModel? = null,
 ) {
     val isQuickSettingsDarkTheme = isSystemInDarkTheme()
+    val glass = liquidGlassOn
     // `viewModel.isShadeAreaDark` does not account for when the shade is pulled down and scrim is
     // applied behind the battery. Use `isSystemInDarkTheme` for sufficient contrast against the
     // shade.
@@ -810,7 +812,9 @@ private fun BatteryInfo(
         when (chipHighlightModel) {
             // null means directly on top of the shade scrim.
             null -> IsAreaDark { isQuickSettingsDarkTheme }
-            ChipHighlightModel.Transparent -> viewModel.isShadeAreaDark
+            // On Liquid Glass the header sits on dark glass, not the wallpaper area it reports.
+            ChipHighlightModel.Transparent ->
+                if (glass) IsAreaDark { isQuickSettingsDarkTheme } else viewModel.isShadeAreaDark
             ChipHighlightModel.Strong -> IsAreaDark { !isQuickSettingsDarkTheme }
             ChipHighlightModel.Weak -> IsAreaDark { isQuickSettingsDarkTheme }
         }
