@@ -448,6 +448,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                             for (Callback cb : mCallbacks) {
                                 cb.onFingerDown();
                             }
+                            // Late, but it still plays its run over the unlock.
+                            showUdfpsAnimation();
                         } else if (!mScreenOffPress) {
                             mUltrasonicDown = false;
                             for (Callback cb : mCallbacks) {

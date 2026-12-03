@@ -64,6 +64,9 @@ public class UdfpsAnimation extends ImageView {
     private static final String UDFPS_ANIMATIONS_PACKAGE = "com.crdroid.udfps.animations";
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
 
+    private static final long MIN_RUN_MS = 500;
+    private static final long MAX_RUN_MS = 2500;
+
     /** One frame on screen, one being decoded and one the renderer may still be drawing. */
     private static final int FRAME_BUFFERS = 3;
 
@@ -96,6 +99,12 @@ public class UdfpsAnimation extends ImageView {
 
     private volatile int mGeneration;
     private volatile long mStartTime;
+
+    /** Uptime the current run ends at; a started animation plays at least one run. */
+    private long mRunEnd;
+    /** The keyguard went away during a run: tear down once it ends. */
+    private boolean mPendingRemove;
+    private final Runnable mFinishRun = this::finishRun;
 
     private final KeyguardStateController.Callback keyguardStateCallback = new KeyguardStateController.Callback() {
         @Override
@@ -280,11 +289,15 @@ public class UdfpsAnimation extends ImageView {
         }
 
         if (mShowing && isAttachedToWindow()) {
+            // Still playing: a new touch keeps the run going rather than ending it.
+            mMainHandler.removeCallbacks(mFinishRun);
+            mPendingRemove = false;
             return;
         }
 
         try {
             startPlayback();
+            mRunEnd = mStartTime + mStyle.runLength();
             if (!isAttachedToWindow()) {
                 mWindowManager.addView(this, mAnimParams);
             } else {
@@ -299,7 +312,26 @@ public class UdfpsAnimation extends ImageView {
         }
     }
 
+    /** Hides the animation once its current run has played out. */
     public void hide() {
+        if (mShowing && SystemClock.uptimeMillis() < mRunEnd) {
+            mMainHandler.removeCallbacks(mFinishRun);
+            mMainHandler.postAtTime(mFinishRun, mRunEnd);
+            return;
+        }
+        hideNow();
+    }
+
+    private void finishRun() {
+        hideNow();
+        if (mPendingRemove) {
+            mPendingRemove = false;
+            removeAnimationNow();
+        }
+    }
+
+    private void hideNow() {
+        mMainHandler.removeCallbacks(mFinishRun);
         stopPlayback();
         try {
             if (isAttachedToWindow()) {
@@ -362,7 +394,17 @@ public class UdfpsAnimation extends ImageView {
     }
 
     public void removeAnimation() {
-        hide();
+        if (mShowing && SystemClock.uptimeMillis() < mRunEnd) {
+            mPendingRemove = true;
+            hide();
+            return;
+        }
+        removeAnimationNow();
+    }
+
+    private void removeAnimationNow() {
+        mPendingRemove = false;
+        hideNow();
         if (mAnimationAdded) {
             mContext.unregisterReceiver(mIntentReceiver);
             mKeyguardStateController.removeCallback(keyguardStateCallback);
@@ -380,6 +422,7 @@ public class UdfpsAnimation extends ImageView {
     public void setIsKeyguard(boolean isKeyguard) {
         mIsKeyguard = isKeyguard;
         if (mIsKeyguard) {
+            mPendingRemove = false;
             addAnimation();
         } else {
             removeAnimation();
@@ -457,6 +500,11 @@ public class UdfpsAnimation extends ImageView {
             }
             return new Style(res, frameIds, frameStarts, time, oneShot, sourceSize,
                     Math.min(sourceSize, maxSize));
+        }
+
+        /** How long one run plays before a hide takes effect: one loop, within limits. */
+        long runLength() {
+            return Math.max(MIN_RUN_MS, Math.min(mDuration, MAX_RUN_MS));
         }
 
         /** The frame to show {@code elapsed} ms into the animation. */
