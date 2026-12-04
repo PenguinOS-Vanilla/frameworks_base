@@ -31,6 +31,7 @@ import androidx.constraintlayout.widget.ConstraintSet.VERTICAL
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNotificationContainerViewModel.HorizontalPosition
+import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNotificationContainerViewModel.HorizontalPosition.Centered
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNotificationContainerViewModel.HorizontalPosition.EdgeToMiddle
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNotificationContainerViewModel.HorizontalPosition.MiddleToEdge
 
@@ -94,6 +95,11 @@ class SharedNotificationContainer(context: Context, attrs: AttributeSet?) :
                         // Ensure END alignment in case the maxWidth is smaller than half the
                         // parent width.
                         constraintSet.setHorizontalBias(nsslId, /* bias= */ 1f)
+                    }
+                    is Centered -> {
+                        constrainWidth(nsslId, ConstraintSet.MATCH_CONSTRAINT)
+                        constrainPercentWidth(nsslId, horizontalPosition.widthPercent)
+                        setHorizontalBias(nsslId, /* bias= */ 0.5f)
                     }
                     else -> Unit
                 }

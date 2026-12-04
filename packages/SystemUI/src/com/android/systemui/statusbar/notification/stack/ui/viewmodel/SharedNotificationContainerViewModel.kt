@@ -332,7 +332,9 @@ constructor(
                                 configuration.smallestScreenWidthDp < 600
 
                         val (marginStart, marginEnd) =
-                            if (shadeMode is Single || sideways) {
+                            if (sideways) {
+                                0 to 0
+                            } else if (shadeMode is Single) {
                                 marginHorizontal to marginHorizontal
                             } else {
                                 when (horizontalAlignment) {
@@ -353,7 +355,7 @@ constructor(
 
                         val horizontalPosition =
                             when {
-                                sideways -> HorizontalPosition.EdgeToEdge
+                                sideways -> HorizontalPosition.Centered(SIDEWAYS_STACK_WIDTH)
                                 horizontalAlignment == Alignment.Start ->
                                     HorizontalPosition.EdgeToMiddle(maxWidth)
                                 horizontalAlignment == Alignment.End ->
@@ -1229,9 +1231,15 @@ constructor(
          * [maxWidth], whichever dimension is smaller.
          */
         data class MiddleToEdge(val maxWidth: Int = Int.MAX_VALUE) : HorizontalPosition
+
+        /** The container is centred, [widthPercent] of the screen width wide. */
+        data class Centered(val widthPercent: Float) : HorizontalPosition
     }
 
     companion object {
         @VisibleForTesting const val PUSHBACK_SCALE = 0.05f
+
+        /** Share of the screen width the cards take in the landscape notification shade. */
+        const val SIDEWAYS_STACK_WIDTH = 0.58f
     }
 }

@@ -24,9 +24,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,8 +43,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
@@ -55,6 +59,7 @@ import com.android.compose.animation.scene.UserActionResult
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
+import com.android.compose.modifiers.thenIf
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.systemui.penguin.isPullingOverlay
 import com.android.systemui.clocks.ClockStyle
@@ -80,13 +85,16 @@ import com.android.systemui.scene.ui.composable.LocalSceneContainerPreloadedReso
 import com.android.systemui.scene.ui.composable.Overlay
 import com.android.systemui.shade.ui.composable.ChipHighlightModel
 import com.android.systemui.shade.ui.composable.LocalCosSwitchMotion
+import com.android.systemui.shade.ui.composable.isLandscapeSplitShade
 import com.android.systemui.shade.ui.composable.isTabletPanelSwitch
 import com.android.systemui.shade.ui.composable.OverlayShade
 import com.android.systemui.shade.ui.composable.OverlayShadeHeader
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
+import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNotificationContainerViewModel.Companion.SIDEWAYS_STACK_WIDTH
 import dagger.Lazy
 import javax.inject.Inject
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 
 @SysUISingleton
@@ -311,6 +319,8 @@ constructor(
                 DisposableEffect(stackScrollView) {
                     onDispose { stackScrollView.bowWithCosSwitch(-1f, false) }
                 }
+                val sideways = isLandscapeSplitShade()
+                val screenCentred = Modifier.screenCentredColumn()
                 ScrollingNotificationPanel(
                     tag = "NotifShadeOverlay",
                     shadeSession = shadeSession,
@@ -340,14 +350,41 @@ constructor(
                     },
                     shouldDrawScrimBackground = false,
                     modifier =
-                        Modifier.fillMaxWidth().focusProperties {
-                            // The `ScrollingNotificationPanel` is a compose placeholder. Therefore,
-                            // focus on the view that actually shows notifications.
-                            onEnter = { stackScrollView.asView().requestFocus() }
-                        },
+                        Modifier.fillMaxWidth()
+                            .thenIf(sideways) { screenCentred }
+                            .focusProperties {
+                                // The `ScrollingNotificationPanel` is a compose placeholder.
+                                // Therefore, focus on the view that actually shows notifications.
+                                onEnter = { stackScrollView.asView().requestFocus() }
+                            },
                 )
             }
         }
+    }
+}
+
+/** Lays the stack out like the notification view, offset by half the cutout padding difference. */
+@Composable
+private fun Modifier.screenCentredColumn(): Modifier {
+    val screenWidth = LocalWindowInfo.current.containerSize.width
+    val insets = WindowInsets.safeDrawing
+    val panelPadding = OverlayShade.Dimensions.PanelPaddingHorizontal
+    return layout { measurable, constraints ->
+        val pad = panelPadding.roundToPx()
+        val left = maxOf(insets.getLeft(this, layoutDirection), pad)
+        val right = maxOf(insets.getRight(this, layoutDirection), pad)
+        val width =
+            (screenWidth * SIDEWAYS_STACK_WIDTH).roundToInt().coerceIn(
+                constraints.minWidth,
+                constraints.maxWidth,
+            )
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        val x =
+            ((constraints.maxWidth - width - left + right) / 2).coerceIn(
+                0,
+                constraints.maxWidth - width,
+            )
+        layout(constraints.maxWidth, placeable.height) { placeable.place(x, 0) }
     }
 }
 
