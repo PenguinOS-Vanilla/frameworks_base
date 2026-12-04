@@ -61,8 +61,10 @@ fun TransitionBuilder.toNotificationsShadeTransition(
         useMechanics = true,
     )
 
-    fractionRange(start = .16f, end = 0.8f) { fade(NotificationsShade.Elements.StatusBar) }
-    fractionRange(start = .33f, end = 0.8f) { fade(Notifications.Elements.StackPlaceholder) }
+    // QPR2 timings: the status bar and clock fade early, notifications fade in sooner.
+    fractionRange(start = .1f, end = 0.2f) { fade(NotificationsShade.Elements.StatusBar) }
+    fractionRange(start = .25f, end = 0.33f) { fade(LockscreenElementKeys.Clock.Small) }
+    fractionRange(start = .33f, end = 0.5f) { fade(Notifications.Elements.StackPlaceholder) }
     fractionRange(end = .5f) { fade(OverlayShade.Elements.Scrim) }
 }
 
