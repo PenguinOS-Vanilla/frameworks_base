@@ -140,7 +140,8 @@ constructor(
                     when {
                         state.isTransitioning(from = Scenes.Lockscreen, to = Scenes.Gone) ||
                             state.isTransitioning(from = Scenes.Communal, to = Scenes.Gone) ||
-                            state.isTransitioning(from = Scenes.Shade, to = Scenes.Gone) ->
+                            state.isTransitioning(from = Scenes.Shade, to = Scenes.Gone) ||
+                            state.isTransitioning(from = Scenes.QuickSettings, to = Scenes.Gone) ->
                             isDeviceEntered
                         state.isTransitioning(from = Overlays.Bouncer, to = Scenes.Gone) ->
                             (state as Transition).progress.map { progress ->
@@ -344,13 +345,14 @@ constructor(
                                             it.toScene == Scenes.Lockscreen ->
                                             goneToLockscreenLsVisibility
                                         // Look for animation from lockscreen/shade -> gone
-                                        it.fromScene == Scenes.Shade &&
+                                        (it.fromScene == Scenes.Shade ||
+                                                it.fromScene == Scenes.QuickSettings) &&
                                             it.toScene == Scenes.Gone -> {
                                             val animatingOverLockscreen =
                                                 it.key == WithAnimationOverLockscreen
                                             flowOf(
                                                 animatingOverLockscreen to
-                                                    "shade to gone with animation"
+                                                    "shade/qs to gone with animation"
                                             )
                                         }
                                         // Otherwise, default to showing the lockscreen if the
