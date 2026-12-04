@@ -16,6 +16,9 @@
 
 package com.android.systemui.shade.ui.composable
 
+import androidx.compose.ui.layout.onSizeChanged
+import com.android.systemui.qs.ui.composable.QsWideFit
+import com.android.systemui.qs.ui.composable.LocalQsWideFit
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
@@ -666,20 +669,25 @@ private fun ContentScope.SplitShade(
 
                                     Element(QS.rootElementKey, Modifier) {
                                         Column {
+                                            val fit = remember { QsWideFit() }
                                             Box(
                                                 Modifier.weight(1f)
                                                     .sysuiResTag("expanded_qs_scroll_view")
+                                                    .onSizeChanged { fit.viewportPx = it.height }
                                                     .verticalScroll(rememberScrollState())
                                                     .wrapContentHeight(
                                                         align = Alignment.Top,
                                                         unbounded = true,
                                                     )
+                                                    .onSizeChanged { fit.contentPx = it.height }
                                             ) {
-                                                QuickSettingsContent(
-                                                    qsContainerViewModel,
-                                                    mediaInRow = false,
-                                                    mediaSquishiness = { tileSquishiness },
-                                                )
+                                                CompositionLocalProvider(LocalQsWideFit provides fit) {
+                                                    QuickSettingsContent(
+                                                        qsContainerViewModel,
+                                                        mediaInRow = false,
+                                                        mediaSquishiness = { tileSquishiness },
+                                                    )
+                                                }
                                             }
                                             FooterActionsWithAnimatedVisibility(
                                                 viewModel = footerActionsViewModel,
