@@ -42,9 +42,11 @@ import android.util.Log;
 import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.ImageView;
 
+import com.android.lunaris.waterripple.WaterRippleView;
 import com.android.systemui.Dependency;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
@@ -63,6 +65,11 @@ public class UdfpsAnimation extends ImageView {
 
     private static final String UDFPS_ANIMATIONS_PACKAGE = "com.crdroid.udfps.animations";
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
+
+    /** The pack's style drawn live by the L.L.E water ripple instead of from frames. */
+    private static final String WATER_RIPPLE_STYLE = "water_ripple";
+    /** L.L.E's touch ripple runs its simulation in real time over this long, as it does there. */
+    private static final long WATER_RIPPLE_MS = 800;
 
     private static final long MIN_RUN_MS = 500;
     private static final long MAX_RUN_MS = 2500;
@@ -88,6 +95,10 @@ public class UdfpsAnimation extends ImageView {
 
     private int mStyleIdx = -1;
     private Style mStyle;
+    private boolean mWaterStyle;
+    private WaterRippleView mWaterView;
+    private int mSensorX;
+    private int mSensorY;
     private Bitmap mFirstFrame;
 
     // The packs have up to 60 frames of up to 1080 px each, too much to keep decoded, so frames
@@ -186,6 +197,7 @@ public class UdfpsAnimation extends ImageView {
         mStyleIdx = styleIdx;
         stopPlayback();
         mFirstFrame = null;
+        mWaterStyle = false;
         mStyle = styleIdx != 0 ? loadStyle(styleIdx) : null;
         final Style style = mStyle;
         if (style != null && mDecodeHandler != null) {
@@ -219,6 +231,10 @@ public class UdfpsAnimation extends ImageView {
             return null;
         }
         final String drawableName = styleNames[styleIdx];
+        if (WATER_RIPPLE_STYLE.equals(drawableName)) {
+            mWaterStyle = true;
+            return null;
+        }
         if (DEBUG) Log.i(LOG_TAG, "Updating animation style to:" + drawableName);
         final int resId = res.getIdentifier(drawableName, "drawable", UDFPS_ANIMATIONS_PACKAGE);
         if (resId == 0) {
@@ -233,7 +249,7 @@ public class UdfpsAnimation extends ImageView {
     }
 
     public boolean isAnimationEnabled() {
-        return mStyle != null;
+        return mStyle != null || mWaterStyle;
     }
 
     private float getDisplayFactor() {
@@ -261,6 +277,9 @@ public class UdfpsAnimation extends ImageView {
         // Centre the animation on the sensor.
         mAnimParams.y = (int) (udfpsLocationY * scaleFactor) - (mAnimationSize / 2)
                 + animationOffset;
+        mSensorY = (int) (udfpsLocationY * scaleFactor);
+        mSensorX = (int) ((isFullResolution && udfpsLocation != null
+                ? udfpsLocation.x : mProps.getLocation().sensorLocationX) * scaleFactor);
         if (DEBUG) {
             Log.d(LOG_TAG, "updatePosition: displaySize=" + displaySize +
                            ", isFullResolution=" + isFullResolution +
@@ -279,6 +298,10 @@ public class UdfpsAnimation extends ImageView {
                 Settings.System.UDFPS_ANIM_STYLE, 0, UserHandle.USER_CURRENT);
         if (styleIdx != mStyleIdx) {
             updateAnimationStyle(styleIdx);
+        }
+        if (mIsKeyguard && mWaterStyle) {
+            playWaterRipple();
+            return;
         }
         if (!mIsKeyguard || mStyle == null) {
             return;
@@ -309,6 +332,54 @@ public class UdfpsAnimation extends ImageView {
             mShowing = false;
             stopPlayback();
             Log.e(LOG_TAG, "Error adding animation window", e);
+        }
+    }
+
+    /** Plays the L.L.E water ripple from the sensor. Each touch starts a new one. */
+    private void playWaterRipple() {
+        removeWaterRipple();
+        final Point display = new Point();
+        mWindowManager.getDefaultDisplay().getRealSize(display);
+        final int side = Math.min(display.x, display.y);
+        final WindowManager.LayoutParams params = new WindowManager.LayoutParams();
+        params.copyFrom(mAnimParams);
+        params.width = side;
+        params.height = side;
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        // Kept on the display, which the ripple captures; the ripple still starts at the sensor.
+        params.x = Math.max(0, Math.min(mSensorX - side / 2, display.x - side));
+        params.y = Math.max(0, Math.min(mSensorY - side / 2, display.y - side));
+        final WaterRippleView view = new WaterRippleView(mContext);
+        final Runnable done = () -> removeWaterRipple(view);
+        view.addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                view.play(mSensorX, mSensorY, WATER_RIPPLE_MS, WaterRippleView.EFFECT_WATER,
+                        true /* highFrameRate */, false /* fullscreen */, done, done);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {}
+        });
+        try {
+            mWindowManager.addView(view, params);
+            mWaterView = view;
+        } catch (RuntimeException e) {
+            Log.e(LOG_TAG, "Error adding water ripple window", e);
+        }
+    }
+
+    private void removeWaterRipple() {
+        if (mWaterView != null) removeWaterRipple(mWaterView);
+    }
+
+    private void removeWaterRipple(WaterRippleView view) {
+        if (mWaterView == view) mWaterView = null;
+        view.cancel();
+        try {
+            if (view.isAttachedToWindow()) mWindowManager.removeViewImmediate(view);
+        } catch (RuntimeException e) {
+            Log.e(LOG_TAG, "Error removing water ripple window", e);
         }
     }
 
@@ -405,6 +476,7 @@ public class UdfpsAnimation extends ImageView {
     private void removeAnimationNow() {
         mPendingRemove = false;
         hideNow();
+        removeWaterRipple();
         if (mAnimationAdded) {
             mContext.unregisterReceiver(mIntentReceiver);
             mKeyguardStateController.removeCallback(keyguardStateCallback);
@@ -415,6 +487,7 @@ public class UdfpsAnimation extends ImageView {
         }
         mIsKeyguard = false;
         mStyle = null;
+        mWaterStyle = false;
         mStyleIdx = -1;
         mFirstFrame = null;
     }
