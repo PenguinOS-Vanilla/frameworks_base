@@ -141,11 +141,17 @@ constructor(
     /** The reveal effect we'll use for the next non-biometric unlock (tap, power button, etc). */
     private val nonBiometricRevealEffect: Flow<LightRevealEffect> =
         powerRepository.wakefulness.flatMapLatest { wakefulnessModel ->
+            // A double tap position only counts for the sleep it caused.
+            if (wakefulnessModel.isAwake()) keyguardRepository.setLastDoubleTapToSleepPosition(null)
             when {
                 wakefulnessModel.isAwakeOrAsleepFrom(WakeSleepReason.POWER_BUTTON) ->
                     powerButtonRevealEffect
                 wakefulnessModel.isAwakeFrom(TAP) -> tapRevealEffect
-                wakefulnessModel.isAsleepFrom(WakeSleepReason.DOUBLE_TAP) -> doubleTapRevealEffect
+                // No GO_TO_SLEEP_REASON_DOUBLE_TAP here; the lock screen double tap sleeps with
+                // OTHER.
+                wakefulnessModel.isAsleepFrom(WakeSleepReason.OTHER) &&
+                    keyguardRepository.lastDoubleTapToSleepPosition.value != null ->
+                    doubleTapRevealEffect
                 else -> flowOf(LiftReveal)
             }
         }

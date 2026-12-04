@@ -290,7 +290,7 @@ interface KeyguardRepository {
 
     fun setLastDozeTapToWakePosition(position: Point)
 
-    fun setLastDoubleTapToSleepPosition(position: Point)
+    fun setLastDoubleTapToSleepPosition(position: Point?)
 
     fun setIsDozing(isDozing: Boolean)
 
@@ -444,7 +444,7 @@ constructor(
     private val _lastDoubleTapToSleepPosition = MutableStateFlow<Point?>(null)
     override val lastDoubleTapToSleepPosition = _lastDoubleTapToSleepPosition.asStateFlow()
 
-    override fun setLastDoubleTapToSleepPosition(position: Point) {
+    override fun setLastDoubleTapToSleepPosition(position: Point?) {
         _lastDoubleTapToSleepPosition.value = position
     }
 

@@ -216,7 +216,7 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
         _lastDozeTapToWakePosition.value = position
     }
 
-    override fun setLastDoubleTapToSleepPosition(position: Point) {
+    override fun setLastDoubleTapToSleepPosition(position: Point?) {
         _lastDoubleTapToSleepPosition.value = position
     }
 
