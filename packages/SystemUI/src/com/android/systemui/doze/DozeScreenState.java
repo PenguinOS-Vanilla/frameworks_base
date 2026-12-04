@@ -87,6 +87,7 @@ public class DozeScreenState implements DozeMachine.Part {
     private final DozeInteractor mDozeInteractor;
 
     private int mPendingScreenState = Display.STATE_UNKNOWN;
+    @Nullable private DozeMachine mMachine;
     private SettableWakeLock mWakeLock;
 
     @Inject
@@ -134,8 +135,14 @@ public class DozeScreenState implements DozeMachine.Part {
     }
 
     @Override
+    public void setDozeMachine(DozeMachine dozeMachine) {
+        mMachine = dozeMachine;
+    }
+
+    @Override
     public void transitionTo(DozeMachine.State oldState, DozeMachine.State newState) {
-        int screenState = newState.screenState(mParameters);
+        int screenState = newState.screenState(mParameters,
+                mMachine != null ? mMachine.getLastPulseReason() : DozeLog.PULSE_REASON_NONE);
         mDozeHost.cancelGentleSleep();
 
         if (newState == DozeMachine.State.FINISH) {

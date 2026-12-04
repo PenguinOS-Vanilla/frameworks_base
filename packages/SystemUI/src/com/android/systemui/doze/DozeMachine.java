@@ -137,16 +137,20 @@ public class DozeMachine {
         }
 
         int screenState(DozeParameters parameters) {
+            return screenState(parameters, DozeLog.PULSE_REASON_NONE);
+        }
+
+        int screenState(DozeParameters parameters, int pulseReason) {
             switch (this) {
                 case UNINITIALIZED:
                 case INITIALIZED:
                     return parameters.shouldControlScreenOff() ? Display.STATE_ON
                             : Display.STATE_OFF;
                 case DOZE_REQUEST_PULSE:
-                    // Penguin: ambient pulses may stay in the panel's AOD mode, as stock shows
-                    // notifications on the dark screen (config_dozePulseInDozeState).
+                    // Penguin: gesture pulses stay in the panel's AOD mode, as stock does
+                    // (config_dozePulseInDozeState); notification pulses turn the screen on.
                     if (parameters.getDisplayNeedsBlanking()) return Display.STATE_OFF;
-                    return parameters.shouldPulseInDozeState() ? Display.STATE_DOZE
+                    return parameters.shouldPulseInDozeState(pulseReason) ? Display.STATE_DOZE
                             : Display.STATE_ON;
                 case DOZE_AOD_PAUSED:
                 case DOZE:
@@ -154,9 +158,9 @@ public class DozeMachine {
                     return Display.STATE_OFF;
                 case DOZE_PULSING:
                 case DOZE_PULSING_WITHOUT_UI:
-                    // Penguin: opted-in panels keep their AOD mode, so a pulse gets the AOD
-                    // high/low brightness the AOD light sensor picks, not a dim backlight level.
-                    return parameters.shouldPulseInDozeState() ? Display.STATE_DOZE
+                    // Penguin: opted-in panels keep their AOD mode for gesture pulses, with the
+                    // AOD high/low brightness the AOD light sensor picks.
+                    return parameters.shouldPulseInDozeState(pulseReason) ? Display.STATE_DOZE
                             : Display.STATE_ON;
                 case DOZE_PULSING_AUTH_UI:
                 case DOZE_PULSING_BRIGHT:
@@ -299,6 +303,12 @@ public class DozeMachine {
      *
      * This is only valid if the machine is currently in one of the pulse states.
      */
+    /** The reason of the current or last requested pulse, without checking the state. */
+    @MainThread
+    public int getLastPulseReason() {
+        return mPulseReason;
+    }
+
     @MainThread
     public int getPulseReason() {
         Assert.isMainThread();

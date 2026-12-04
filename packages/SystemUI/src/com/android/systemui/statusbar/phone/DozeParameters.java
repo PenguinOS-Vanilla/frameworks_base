@@ -35,6 +35,7 @@ import androidx.annotation.VisibleForTesting;
 
 import com.android.keyguard.KeyguardUpdateMonitor;
 import com.android.keyguard.KeyguardUpdateMonitorCallback;
+import com.android.systemui.doze.DozeLog;
 import com.android.systemui.Dumpable;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Background;
@@ -446,9 +447,13 @@ public class DozeParameters implements
      *
      * @return {@code true} if screen needs to be completely black before a power transition.
      */
-    /** Penguin: whether ambient pulses keep the display in doze, the panel's AOD mode. */
-    public boolean shouldPulseInDozeState() {
-        return mResources.getBoolean(R.bool.config_dozePulseInDozeState);
+    /**
+     * Penguin: whether a pulse for {@code pulseReason} keeps the display in doze. Notification
+     * pulses turn the screen on.
+     */
+    public boolean shouldPulseInDozeState(int pulseReason) {
+        return mResources.getBoolean(R.bool.config_dozePulseInDozeState)
+                && pulseReason != DozeLog.PULSE_REASON_NOTIFICATION;
     }
 
     public boolean getDisplayNeedsBlanking() {
