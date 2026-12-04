@@ -168,6 +168,10 @@ public class DozeMachine {
                 case DOZE_AOD_MINMODE:
                     return Display.STATE_ON;
                 case DOZE_AOD:
+                    // Penguin: AOD brought up by a tap for the fingerprint icon is not the
+                    // panel's AOD mode.
+                    return parameters.isUdfpsIconTapShown() ? Display.STATE_ON
+                            : Display.STATE_DOZE_SUSPEND;
                 case DOZE_AOD_PAUSING:
                     return Display.STATE_DOZE_SUSPEND;
                 default:

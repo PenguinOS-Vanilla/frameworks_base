@@ -135,6 +135,7 @@ public class DozeUdfpsIconController implements DozeMachine.Part {
         mTapShownUntil = 0;
         mAlarmManager.cancel(mTapAlarm);
         mTapAod = false;
+        mDozeParameters.setUdfpsIconTapShown(false);
         if (mRegistered) {
             mKeyguardUpdateMonitor.removeCallback(mCallback);
             mDozeParameters.setUdfpsIconTapHandler(null);
@@ -241,10 +242,12 @@ public class DozeUdfpsIconController implements DozeMachine.Part {
             if (state == DozeMachine.State.DOZE && mDozeParameters.getAlwaysOn()
                     && !mDozeHost.isAlwaysOnSuppressed()) {
                 mTapAod = true;
+                mDozeParameters.setUdfpsIconTapShown(true);
                 mMachine.requestState(DozeMachine.State.DOZE_AOD);
             }
         } else if (mTapAod) {
             mTapAod = false;
+            mDozeParameters.setUdfpsIconTapShown(false);
             if (state == DozeMachine.State.DOZE_AOD && !mDozeParameters.getAlwaysOn()) {
                 mMachine.requestState(DozeMachine.State.DOZE);
             }

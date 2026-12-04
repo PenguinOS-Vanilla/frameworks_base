@@ -400,6 +400,8 @@ public class DozeParameters implements
     }
 
     /** Shows the screen-off fingerprint icon for a moment; false if it can't be shown. */
+    private boolean mUdfpsIconTapShown;
+
     public boolean showUdfpsIconForTap() {
         final java.util.function.BooleanSupplier handler = mUdfpsIconTapHandler;
         return handler != null && handler.getAsBoolean();
@@ -452,8 +454,22 @@ public class DozeParameters implements
      * pulses turn the screen on.
      */
     public boolean shouldPulseInDozeState(int pulseReason) {
+        // A tap, a lift or a finger on the sensor wants the screen up, not the panel's AOD mode.
         return mResources.getBoolean(R.bool.config_dozePulseInDozeState)
-                && pulseReason != DozeLog.PULSE_REASON_NOTIFICATION;
+                && pulseReason != DozeLog.PULSE_REASON_NOTIFICATION
+                && pulseReason != DozeLog.REASON_SENSOR_TAP
+                && pulseReason != DozeLog.REASON_SENSOR_PICKUP
+                && pulseReason != DozeLog.PULSE_REASON_FINGERPRINT_ACTIVATED;
+    }
+
+    /** Penguin: a tap or a lift brought up AOD to show the fingerprint icon for a moment. */
+    public void setUdfpsIconTapShown(boolean shown) {
+        mUdfpsIconTapShown = shown;
+    }
+
+    /** Whether AOD is up only for a tapped fingerprint icon, which keeps the screen on. */
+    public boolean isUdfpsIconTapShown() {
+        return mUdfpsIconTapShown;
     }
 
     public boolean getDisplayNeedsBlanking() {

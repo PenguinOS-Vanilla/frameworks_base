@@ -361,6 +361,13 @@ public class DozeTriggers implements DozeMachine.Part {
                         mDozeLog.traceSensorEventDropped(pulseReason, "keyguard occluded");
                         return;
                     }
+                    if (PenguinDozeTap.pickupShowsIcon(mSecureSettings,
+                            mUserTracker.getUserId())) {
+                        if (!mDozeParameters.showUdfpsIconForTap()) {
+                            mDozeLog.traceSensorEventDropped(pulseReason, "no icon to show");
+                        }
+                        return;
+                    }
                     gentleWakeUp(pulseReason);
                 } else if (isUdfpsLongPress) {
                     if (canPulse(mMachine.getState(), true)) {

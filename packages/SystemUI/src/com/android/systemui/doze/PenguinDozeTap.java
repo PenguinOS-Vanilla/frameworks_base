@@ -28,7 +28,15 @@ public final class PenguinDozeTap {
     public static final int DEFAULT_START = 7 * 60;
     public static final int DEFAULT_END = 23 * 60;
 
+    /** {@link #SHOW_ICON} to show the fingerprint icon when the phone is lifted. */
+    public static final String PICKUP_ACTION = "penguin_doze_pickup_action";
+
     private PenguinDozeTap() {}
+
+    /** Whether lifting the phone shows the fingerprint icon instead of waking or pulsing. */
+    public static boolean pickupShowsIcon(SecureSettings settings, int user) {
+        return settings.getIntForUser(PICKUP_ACTION, 0, user) == SHOW_ICON;
+    }
 
     public static int action(SecureSettings settings, int user) {
         final int action = settings.getIntForUser(ACTION, AMBIENT, user);
