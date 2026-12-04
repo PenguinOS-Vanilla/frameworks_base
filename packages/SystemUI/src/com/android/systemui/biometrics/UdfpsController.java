@@ -114,6 +114,7 @@ import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.shade.domain.interactor.ShadeInteractor;
 import com.android.systemui.shared.system.SysUiStatsLog;
 import com.android.systemui.statusbar.VibratorHelper;
+import com.android.systemui.statusbar.phone.DozeServiceHost;
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager;
 import com.android.systemui.statusbar.phone.SystemUIDialogManager;
 import com.android.systemui.statusbar.policy.ConfigurationController;
@@ -203,6 +204,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
     @NonNull private final SelectedUserInteractor mSelectedUserInteractor;
     @NonNull private final MSDLPlayer mMsdlPlayer;
     private final Lazy<SceneInteractor> mSceneInteractorLazy;
+    private final Lazy<DozeServiceHost> mDozeServiceHost;
     private final boolean mIgnoreRefreshRate;
     private final KeyguardTransitionInteractor mKeyguardTransitionInteractor;
 
@@ -837,7 +839,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             Lazy<WakefulnessLifecycle> wakefulnessLifecycle,
             MSDLPlayer msdlPlayer,
             Lazy<SceneInteractor> sceneInteractorLazy,
-            @NonNull AuthController authController) {
+            @NonNull AuthController authController,
+            Lazy<DozeServiceHost> dozeServiceHost) {
         mContext = context;
         mExecution = execution;
         mVibrator = vibrator;
@@ -893,6 +896,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         mPromptUdfpsTouchOverlayViewModel = promptUdfpsTouchOverlayViewModel;
         mMsdlPlayer = msdlPlayer;
         mSceneInteractorLazy = sceneInteractorLazy;
+        mDozeServiceHost = dozeServiceHost;
 
         mDumpManager.registerDumpable(TAG, this);
         
@@ -1402,6 +1406,11 @@ public class UdfpsController implements DozeReceiver, Dumpable {
 
     private void showUdfpsAnimation() {
         if (mUdfpsAnimation != null) {
+            if (mUdfpsAnimation.isAnimationEnabled() && mStatusBarStateController.isDozing()) {
+                // AOD holds the display in DOZE_SUSPEND, which shows no new frames: pulse so the
+                // animation is drawn.
+                mDozeServiceHost.get().fireSideFpsAcquisitionStarted();
+            }
             mUdfpsAnimation.show();
         }
     }
