@@ -3168,6 +3168,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     @Override
+    public void setBlurClip(int top, int bottom) {
+        super.setBlurClip(top, bottom);
+        if (mIsSummaryWithChildren) {
+            mChildrenContainer.setBlurClip(top, bottom);
+        }
+    }
+
+    @Override
     public void setBlurRegionSuppressed(boolean suppressed) {
         super.setBlurRegionSuppressed(suppressed);
         if (mIsSummaryWithChildren) {

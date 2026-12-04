@@ -1842,6 +1842,19 @@ public class NotificationChildrenContainer extends ViewGroup
         }
     }
 
+    /** Propagates the blur clip, given in the group row's coordinates, to its child rows. */
+    public void setBlurClip(int top, int bottom) {
+        final float offset = getTop() + getTranslationY();
+        for (ExpandableNotificationRow child : mAttachedChildren) {
+            if (top == Integer.MIN_VALUE && bottom == Integer.MAX_VALUE) {
+                child.setBlurClip(top, bottom);
+                continue;
+            }
+            final float y = offset + child.getTop() + child.getTranslationY();
+            child.setBlurClip(Math.round(top - y), Math.round(bottom - y));
+        }
+    }
+
     /** Propagates blur region suppression to the group's child rows. */
     public void setBlurRegionSuppressed(boolean suppressed) {
         for (ExpandableNotificationRow child : mAttachedChildren) {

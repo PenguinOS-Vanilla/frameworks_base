@@ -91,6 +91,12 @@ public class NotificationBackgroundView extends View implements Dumpable,
     // When true, the blur region is forced to alpha 0 (dropped from the aggregator) but kept around.
     private boolean mBlurRegionSuppressed;
     private float mBlurRegionFade = 1f;
+    // The part of the card inside the stack's clip. A window blur region ignores the clips of the
+    // views around it, so without this the frost shows past the stack's edges as it scrolls.
+    private int mBlurClipTop = Integer.MIN_VALUE;
+    private int mBlurClipBottom = Integer.MAX_VALUE;
+    private boolean mBlurCutTop;
+    private boolean mBlurCutBottom;
     /** Re-tints the card when the media artwork or the ambient display hides its window blur. */
     private final Runnable mArtListener = () -> {
         // A background not set up yet takes the art state when it is.
@@ -163,7 +169,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
             if (mBackgroundBlurDrawable != null) {
                 mBackgroundBlurDrawable.setBounds(backgroundBounds);
-                mBackgroundBlurDrawable.draw(canvas);
+                drawBlur(canvas);
             } else if (mBackground != null) {
                 mBackground.setBounds(backgroundBounds);
                 mBackground.draw(canvas);
@@ -261,9 +267,52 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 right = (int) (left + actualWidth);
             }
             drawable.setBounds(left, top, right, bottom);
-            drawable.draw(canvas);
-            drawGlassRim(canvas, drawable.getBounds());
+            if (drawable == mBackgroundBlurDrawable) {
+                drawBlur(canvas);
+            } else {
+                drawable.draw(canvas);
+            }
+            drawGlassRim(canvas, new Rect(left, top, right, bottom));
         }
+    }
+
+    /** Draws the blur drawable, its region cut to {@link #setBlurClip}. */
+    private void drawBlur(Canvas canvas) {
+        final Rect bounds = mBackgroundBlurDrawable.getBounds();
+        final int top = Math.max(bounds.top, mBlurClipTop);
+        final int bottom = Math.max(top, Math.min(bounds.bottom, mBlurClipBottom));
+        if (top != bounds.top || bottom != bounds.bottom) {
+            mBackgroundBlurDrawable.setBounds(bounds.left, top, bounds.right, bottom);
+        }
+        final boolean cutTop = top > bounds.top;
+        final boolean cutBottom = bottom < bounds.bottom;
+        if (cutTop != mBlurCutTop || cutBottom != mBlurCutBottom) {
+            mBlurCutTop = cutTop;
+            mBlurCutBottom = cutBottom;
+            updateBlurRadii();
+        }
+        mBackgroundBlurDrawable.draw(canvas);
+    }
+
+    /** Sets the part of this card the stack shows; the blur region is cut to it. */
+    public void setBlurClip(int top, int bottom) {
+        if (mBlurClipTop == top && mBlurClipBottom == bottom) {
+            return;
+        }
+        mBlurClipTop = top;
+        mBlurClipBottom = bottom;
+        if (mBackgroundBlurDrawable != null) {
+            invalidate();
+        }
+    }
+
+    private void updateBlurRadii() {
+        if (mBackgroundBlurDrawable == null || mDontModifyCorners) {
+            return;
+        }
+        final float top = mBlurCutTop ? 0f : mCornerRadii[0];
+        final float bottom = mBlurCutBottom ? 0f : mCornerRadii[4];
+        mBackgroundBlurDrawable.setCornerRadius(top, top, top, top, bottom, bottom, bottom, bottom);
     }
 
     private final RectF mGlassBounds = new RectF();
@@ -698,11 +747,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
             updateFocusOverlayRadii(layerDrawable);
         }
-        if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setCornerRadius(mCornerRadii[0], mCornerRadii[1],
-                    mCornerRadii[2], mCornerRadii[3], mCornerRadii[4], mCornerRadii[5],
-                    mCornerRadii[6], mCornerRadii[7]);
-        }
+        updateBlurRadii();
     }
 
     private void updateFocusOverlayRadii(LayerDrawable background) {

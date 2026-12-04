@@ -913,6 +913,11 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         mBackgroundNormal.setBlurRegionFade(fade);
     }
 
+    /** Cuts this row's background blur region to the part the stack shows, in row coordinates. */
+    public void setBlurClip(int top, int bottom) {
+        mBackgroundNormal.setBlurClip(top, bottom);
+    }
+
     /** Suppresses/restores this row's background blur region while the stack is faded out. */
     public void setBlurRegionSuppressed(boolean suppressed) {
         mBackgroundNormal.setBlurRegionSuppressed(suppressed);

@@ -677,8 +677,28 @@ public class NotificationStackScrollLayout
     // of this layout.
     private final ViewTreeObserver.OnPreDrawListener mBackdropUpdater = () -> {
         updateGlassBackdrop();
+        updateBlurClips();
         return true;
     };
+    private final android.graphics.RectF mBlurClipBounds = new android.graphics.RectF();
+
+    /** Cuts each card's window blur region to this layout's clip. */
+    private void updateBlurClips() {
+        final boolean clip = mShouldUseRoundedRectClipping && !mLaunchingNotification;
+        if (clip) {
+            mRoundedClipPath.computeBounds(mBlurClipBounds, true);
+        }
+        for (int i = 0; i < getChildCount(); i++) {
+            if (!(getChildAt(i) instanceof ActivatableNotificationView row)) continue;
+            if (!clip) {
+                row.setBlurClip(Integer.MIN_VALUE, Integer.MAX_VALUE);
+                continue;
+            }
+            final float y = row.getTop() + row.getTranslationY();
+            row.setBlurClip(Math.round(mBlurClipBounds.top - y),
+                    Math.round(mBlurClipBounds.bottom - y));
+        }
+    }
 
     @Override
     protected void onAttachedToWindow() {
