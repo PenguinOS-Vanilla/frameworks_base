@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -451,12 +452,38 @@ constructor(
                             dimensionResource(R.dimen.smartspace_padding_vertical) * 2
                     // The clock parts also report where they really end, and the stack is kept below that.
                     val clockContent = remember { LargeClockContentBottom() }
+                    // Room the stack needs for one notification and the shelf under the clock.
+                    val notificationRoom =
+                        dimensionResource(R.dimen.notification_min_height) +
+                            dimensionResource(R.dimen.notification_shelf_height) +
+                            CLOCK_NOTIFICATIONS_GAP * 2
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val clockAreaHeight =
                             max(clockReserve, maxHeight * LARGE_CLOCK_WITH_NOTIFICATIONS_WEIGHT)
                                 .coerceAtMost(maxHeight * LARGE_CLOCK_WITH_NOTIFICATIONS_MAX_SHARE)
+                                .coerceAtMost(
+                                    max(
+                                        maxHeight - notificationRoom,
+                                        maxHeight * LARGE_CLOCK_WITH_NOTIFICATIONS_WEIGHT,
+                                    )
+                                )
+                        // Scale the clock down so the stack still has room for a notification.
+                        val clockScale =
+                            rememberClockFitScale(
+                                clockContent,
+                                with(LocalDensity.current) { clockAreaHeight.toPx() },
+                            )
                         Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.fillMaxWidth().height(clockAreaHeight)) {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .height(clockAreaHeight)
+                                    .onGloballyPositioned { clockScale.areaTop = it.positionInRoot().y }
+                                    .graphicsLayer {
+                                        scaleX = clockScale.shown
+                                        scaleY = clockScale.shown
+                                        transformOrigin = TransformOrigin(0.5f, 0f)
+                                    }
+                            ) {
                                 CompositionLocalProvider(
                                     LocalLargeClockContentBottom provides clockContent
                                 ) {

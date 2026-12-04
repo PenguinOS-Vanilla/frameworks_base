@@ -6,14 +6,22 @@
 package com.android.systemui.keyguard.ui.composable.elements
 
 import androidx.compose.runtime.Composable
+import kotlin.math.abs
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
 
 /**
  * Where the large clock content (face and date row) ends, in root coordinates.
@@ -46,5 +54,47 @@ fun Modifier.largeClockContentPart(): Modifier {
     val collector = LocalLargeClockContentBottom.current ?: return this
     val part = remember { Any() }
     DisposableEffect(collector) { onDispose { collector.remove(part) } }
-    return onGloballyPositioned { collector.report(part, it.positionInRoot().y + it.size.height) }
+    // The bounds take the clock's fit scale into account, unlike position plus size.
+    return onGloballyPositioned { collector.report(part, it.boundsInRoot().bottom) }
+}
+
+/** The smallest the large clock is scaled to, to leave notifications room under it. */
+private const val MIN_FIT_SCALE = 0.55f
+
+/** The scale that fits the large clock content into its area, as laid out and as drawn. */
+@Stable
+class ClockFitScale {
+    /** Top of the clock area in root coordinates, before the scale. */
+    var areaTop by mutableFloatStateOf(Float.NaN)
+    internal var target by mutableFloatStateOf(1f)
+    internal var shownState: State<Float> = mutableFloatStateOf(1f)
+
+    /** The scale drawn now, following [target]. */
+    val shown: Float
+        get() = shownState.value
+}
+
+/**
+ * Scales the large clock content, reported to [content], so that it ends inside an area of
+ * [areaHeightPx] from its top. The content's natural height is its drawn height over the scale
+ * drawn, so the scale settles instead of chasing itself.
+ */
+@Composable
+fun rememberClockFitScale(content: LargeClockContentBottom, areaHeightPx: Float): ClockFitScale {
+    val fit = remember { ClockFitScale() }
+    LaunchedEffect(content, areaHeightPx) {
+        snapshotFlow { Triple(content.bottom, fit.areaTop, fit.shown) }
+            .collect { (bottom, top, shown) ->
+                // Measure only at rest, where the reported bottom was drawn at this scale.
+                if (bottom == null || top.isNaN() || abs(shown - fit.target) > 0.001f) {
+                    return@collect
+                }
+                val natural = (bottom - top) / shown
+                if (natural <= 0f) return@collect
+                val target = (areaHeightPx / natural).coerceIn(MIN_FIT_SCALE, 1f)
+                if (abs(target - fit.target) > 0.01f) fit.target = target
+            }
+    }
+    fit.shownState = animateFloatAsState(fit.target, label = "LargeClockFitScale")
+    return fit
 }
