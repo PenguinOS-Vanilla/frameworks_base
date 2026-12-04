@@ -215,7 +215,15 @@ object SceneWindowRootViewBinder {
                     (sharedNotificationContainer.parent as? ViewGroup)?.removeView(
                         sharedNotificationContainer
                     )
-                    view.addView(sharedNotificationContainer)
+                    // Fresh params: the legacy root put its side insets on the old ones as margins
+                    // when it was laid out, and nothing here would ever reset them.
+                    view.addView(
+                        sharedNotificationContainer,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                        ),
+                    )
 
                     view.addView(
                         createDualShadeEducationalTooltipsView(
