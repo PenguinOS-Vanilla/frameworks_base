@@ -137,10 +137,20 @@ class ClockGlassViewEffect(private val view: View) : ViewTreeObserver.OnPreDrawL
         shader.setFloatUniform("mapW", 0f, 0f, 1f)
         shader.setFloatUniform("glyphSize", w, h)
         shader.setFloatUniform("glyphOrigin", 0f, 0f)
-        view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "glyph"))
+        // Like Lunaris, the glass reads a softened copy of the digits so its edges stay smooth.
+        val soften = GLYPH_SOFTEN_DP * view.resources.displayMetrics.density
+        view.setRenderEffect(
+            RenderEffect.createChainEffect(
+                RenderEffect.createRuntimeShaderEffect(shader, "glyph"),
+                RenderEffect.createBlurEffect(soften, soften, Shader.TileMode.DECAL),
+            )
+        )
         effectSet = true
     }
 }
+
+/** Blur of the glyph the glass is shaped from (Lunaris glyphBlur 36, at about 3 px per dp). */
+private const val GLYPH_SOFTEN_DP = 1.2f
 
 /** The lock wallpaper at a small size, clear and blurred, to fill the clock with. */
 class ClockGlassMaterial(
