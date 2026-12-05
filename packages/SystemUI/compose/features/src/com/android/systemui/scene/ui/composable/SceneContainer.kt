@@ -309,8 +309,14 @@ private fun InternalSceneContainer(
     val verticalOverlayEffectFactory =
         remember(overlayEffectFactory) { VerticalOnlyOverscrollFactory(overlayEffectFactory) }
     val shadeSceneEffectFactory =
-        remember(offsetOverscrollEffectFactory) {
-            NoFlingBounceOverscrollFactory(offsetOverscrollEffectFactory)
+        remember(offsetOverscrollEffectFactory, state) {
+            NoFlingBounceOverscrollFactory(offsetOverscrollEffectFactory) {
+                // Expanding the quick tiles into Quick Settings keeps the stock bounce.
+                state.currentTransition?.isTransitioning(
+                    from = Scenes.Shade,
+                    to = Scenes.QuickSettings,
+                ) == true
+            }
         }
     val verticalQuickSettingsOverscroll =
         remember(quickSettingsShadeOverscroll) {
@@ -421,10 +427,12 @@ object SceneContainerDefaults {
  * Shade scenes keep the drag overscroll but drop a fling's left-over velocity, so the panel does
  * not bounce after opening.
  */
-private class NoFlingBounceOverscrollFactory(private val delegate: OverscrollFactory) :
-    OverscrollFactory {
+private class NoFlingBounceOverscrollFactory(
+    private val delegate: OverscrollFactory,
+    private val allowBounce: () -> Boolean,
+) : OverscrollFactory {
     override fun createOverscrollEffect(): OverscrollEffect =
-        NoFlingBounceOverscrollEffect(delegate.createOverscrollEffect())
+        NoFlingBounceOverscrollEffect(delegate.createOverscrollEffect(), allowBounce)
 
     override fun equals(other: Any?): Boolean =
         other is NoFlingBounceOverscrollFactory && other.delegate == delegate
@@ -432,8 +440,10 @@ private class NoFlingBounceOverscrollFactory(private val delegate: OverscrollFac
     override fun hashCode(): Int = delegate.hashCode()
 }
 
-private class NoFlingBounceOverscrollEffect(private val effect: OverscrollEffect) :
-    OverscrollEffect {
+private class NoFlingBounceOverscrollEffect(
+    private val effect: OverscrollEffect,
+    private val allowBounce: () -> Boolean,
+) : OverscrollEffect {
     override val isInProgress: Boolean
         get() = effect.isInProgress
 
@@ -450,6 +460,10 @@ private class NoFlingBounceOverscrollEffect(private val effect: OverscrollEffect
         velocity: Velocity,
         performFling: suspend (Velocity) -> Velocity,
     ) {
+        if (allowBounce()) {
+            effect.applyToFling(velocity, performFling)
+            return
+        }
         // The overscroll effect bounces with what performFling reports as not consumed; report
         // the whole fling as consumed so the panel settles where it lands.
         effect.applyToFling(velocity) { available ->
