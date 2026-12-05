@@ -86,6 +86,7 @@ import com.android.systemui.keyguard.shared.model.ClockSize
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenUpperRegionViewModel
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenUpperRegionViewModel.Decision
+import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.Logger
@@ -128,6 +129,7 @@ constructor(
     @param:KeyguardBlueprintLog private val blueprintLog: LogBuffer,
     private val viewModelFactory: LockscreenUpperRegionViewModel.Factory,
     private val keyguardClockViewModel: KeyguardClockViewModel,
+    private val keyguardInteractor: KeyguardInteractor,
     player: Optional<LockscreenPlayer>,
 ) : LockscreenElementProvider {
     private val player = player.orElse(null)
@@ -979,9 +981,14 @@ constructor(
 
     @Composable
     private fun CustomClockView(modifier: Modifier = Modifier) {
+        val dozing by keyguardInteractor.isDozing.collectAsStateWithLifecycle()
         AndroidView(
             // Preserve caller measurement/bounds modifiers while keeping the clock's natural height.
-            modifier = modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true),
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight(Alignment.Top, unbounded = true)
+                    .clockGlass(dozing),
             factory = { ctx ->
                 LayoutInflater.from(ctx).inflate(R.layout.keyguard_clock_style, null) as ClockStyle
             },
