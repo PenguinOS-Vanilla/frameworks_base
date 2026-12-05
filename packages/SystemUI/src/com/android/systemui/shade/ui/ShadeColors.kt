@@ -113,7 +113,8 @@ object ShadeColors {
             return surfaceEffect0Color
         }
         val panel = shadePanel(context, blurSupported, withScrim = true)
-        if (isStockQsStyle(context) && !LiquidGlass.enabled(context).value) {
+        // Every QS style keeps the dual tone in the combined shade when Liquid Glass is off.
+        if (!LiquidGlass.enabled(context).value) {
             // Dual tone: tint the notification area so it stands apart from the QS panel.
             val tone =
                 if (blurSupported) {
