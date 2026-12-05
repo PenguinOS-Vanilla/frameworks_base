@@ -65,6 +65,13 @@ interface KeyguardClockRepository {
     /** clock size selected in picker, DYNAMIC or SMALL */
     val selectedClockSize: StateFlow<ClockSizeSetting>
 
+    /**
+     * Whether a DYNAMIC clock turns small when notifications show, as on Pixel. Off keeps the
+     * large clock with notifications (the default).
+     */
+    val pixelDynamicClock: StateFlow<Boolean>
+        get() = PIXEL_DYNAMIC_CLOCK_OFF
+
     /** clock id, selected from clock carousel in wallpaper picker */
     val currentClockId: Flow<ClockId>
 
@@ -134,6 +141,25 @@ constructor(
                 initialValue = getClockSize(),
             )
 
+    override val pixelDynamicClock: StateFlow<Boolean> =
+        secureSettings
+            .observerFlow(names = arrayOf(PIXEL_DYNAMIC_CLOCK_SETTING), userId = UserHandle.USER_ALL)
+            .onStart { emit(Unit) }
+            .map {
+                withContext(backgroundDispatcher) {
+                    secureSettings.getIntForUser(
+                        PIXEL_DYNAMIC_CLOCK_SETTING,
+                        0,
+                        UserHandle.USER_CURRENT,
+                    ) != 0
+                }
+            }
+            .stateIn(
+                scope = applicationScope,
+                started = SharingStarted.WhileSubscribed(),
+                initialValue = false,
+            )
+
     override val currentClockId: Flow<ClockId> =
         callbackFlow {
                 fun send() {
@@ -188,3 +214,8 @@ constructor(
         return ClockSizeSetting.fromSettingValue(clockSettingValue)
     }
 }
+
+/** Settings.Secure key: 1 makes the dynamic lock screen clock turn small with notifications. */
+const val PIXEL_DYNAMIC_CLOCK_SETTING = "lock_screen_clock_pixel_dynamic"
+
+private val PIXEL_DYNAMIC_CLOCK_OFF: StateFlow<Boolean> = MutableStateFlow(false)

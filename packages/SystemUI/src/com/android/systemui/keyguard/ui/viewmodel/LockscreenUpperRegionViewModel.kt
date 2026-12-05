@@ -58,6 +58,10 @@ constructor(
 
     val isDozing: Boolean by keyguardInteractor.isDozing.hydratedStateOf()
 
+    /** Whether the clock turns small with notifications, as on Pixel. */
+    val pixelDynamicClock: Boolean by
+        clockInteractor.pixelDynamicClock.hydratedStateOf(initialValue = false)
+
     val isMediaVisible: Boolean
         get() = keyguardMediaViewModel.isMediaVisible
 

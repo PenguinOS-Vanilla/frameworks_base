@@ -102,8 +102,12 @@ constructor(
             areAnyNotificationsPresent || isAodPromotedNotificationPresent
         }
 
+    /** Whether a dynamic clock turns small with notifications, as on Pixel. */
+    val pixelDynamicClock: StateFlow<Boolean> = keyguardClockRepository.pixelDynamicClock
+
     private val dynamicClockSize: Flow<ClockSize> =
         if (SceneContainerFlag.isEnabled) {
+            keyguardClockRepository.pixelDynamicClock.flatMapLatestConflated { pixel ->
             combine(
                 keyguardClockRepository.forcedClockSize,
                 shadeModeInteractor.isFullWidthShade,
@@ -113,12 +117,14 @@ constructor(
             ) { forcedClockSize, isFullWidthShade, hasNotifs, hasMedia, isDozing ->
                 when {
                     forcedClockSize != null -> forcedClockSize
-                    // Keep the large clock when notifications are present.
+                    // Pixel turns the clock small with notifications; by default it stays large.
+                    isFullWidthShade && pixel && hasNotifs -> ClockSize.SMALL
                     isFullWidthShade && hasMedia -> ClockSize.SMALL
                     isFullWidthShade -> ClockSize.LARGE
                     hasMedia && !isDozing -> ClockSize.SMALL
                     else -> ClockSize.LARGE
                 }
+            }
             }
         } else {
             keyguardClockRepository.clockSize

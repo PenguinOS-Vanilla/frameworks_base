@@ -361,6 +361,8 @@ constructor(
                     viewModel.evaluateClockSize {
                         when {
                             viewModel.isMediaVisible -> Decision(ClockSize.SMALL, "isMediaVisible")
+                            viewModel.pixelDynamicClock && viewModel.isNotificationStackActive ->
+                                Decision(ClockSize.SMALL, "pixelDynamicClock && notifications")
                             else -> Decision(ClockSize.LARGE, "Default Case")
                         }
                     }
