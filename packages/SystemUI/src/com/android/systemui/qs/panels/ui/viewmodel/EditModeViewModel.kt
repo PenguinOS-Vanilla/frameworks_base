@@ -17,6 +17,7 @@
 package com.android.systemui.qs.panels.ui.viewmodel
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.ui.util.fastMap
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListUpdateCallback
@@ -164,8 +165,18 @@ constructor(
             }
         }
 
+    init {
+        // Leave edit mode when the window turns into a short landscape one.
+        applicationScope.launch {
+            configurationInteractor.configurationValues.collect {
+                if (!isEditAllowed(it)) stopEditing()
+            }
+        }
+    }
+
     /** @see isEditing */
     fun startEditing() {
+        if (!isEditAllowed(context.resources.configuration)) return
         if (!isEditing.value) {
             uiEventLogger.log(QSEditEvent.QS_EDIT_OPEN)
         }
@@ -294,3 +305,14 @@ private class DiffCallback(
         return areItemsTheSame(oldItemPosition, newItemPosition)
     }
 }
+
+/** Short landscape windows (a phone on its side) have no room for the tile editor. */
+private const val MIN_EDIT_HEIGHT_DP = 600
+
+/**
+ * Whether Quick Settings can be edited in [config]: not in a landscape window shorter than
+ * [MIN_EDIT_HEIGHT_DP].
+ */
+fun isEditAllowed(config: Configuration): Boolean =
+    config.orientation != Configuration.ORIENTATION_LANDSCAPE ||
+        config.screenHeightDp >= MIN_EDIT_HEIGHT_DP

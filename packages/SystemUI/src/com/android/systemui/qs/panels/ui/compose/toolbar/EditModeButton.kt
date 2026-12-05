@@ -64,6 +64,7 @@ import com.android.systemui.common.ui.icons.Edit
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButtonDefaults.SpacingBetweenTooltipAndAnchor
 import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButtonDefaults.TooltipMaxWidth
+import com.android.systemui.qs.panels.ui.viewmodel.isEditAllowed
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.EditModeButtonViewModel
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
@@ -76,7 +77,7 @@ fun EditModeButton(
     modifier: Modifier = Modifier,
     isVisible: Boolean = true,
 ) {
-    if (!viewModel.isEditButtonVisible) {
+    if (!viewModel.isEditButtonVisible || !isEditAllowed(LocalConfiguration.current)) {
         return
     }
     // The Liquid Glass panel is dark in both themes.
