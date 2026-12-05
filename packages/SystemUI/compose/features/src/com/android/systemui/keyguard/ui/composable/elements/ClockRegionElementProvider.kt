@@ -40,6 +40,7 @@ import com.android.compose.modifiers.thenIf
 import com.android.systemui.customization.clocks.R as clocksR
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
+import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.penguin.LockscreenClockFace
 import com.android.systemui.plugins.keyguard.VRectF
 import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscreenElement.ElementSource
@@ -66,6 +67,7 @@ constructor(
     @ShadeDisplayAware private val context: Context,
     private val keyguardClockViewModel: KeyguardClockViewModel,
     clockFace: Optional<LockscreenClockFace>,
+    private val keyguardInteractor: KeyguardInteractor,
 ) : LockscreenElementProvider {
     private val clockFace = clockFace.orElse(null)
 
@@ -102,9 +104,11 @@ constructor(
                     modifier = Modifier.padding(top = clockTopPadding),
                 ) {
                     with(LocalDensity.current) {
+                        val dozing by keyguardInteractor.isDozing.collectAsStateWithLifecycle()
                         LockscreenElement(
                             Clock.Small,
-                            Modifier.thenIf(glass) { Modifier.glassPressTarget(LockscreenClockPress) }
+                            Modifier.clockGlass(dozing)
+                                .thenIf(glass) { Modifier.glassPressTarget(LockscreenClockPress) }
                                 .padding(horizontal = clockXPadding)
                                 .widthIn(min = clockBounds.width.toDp())
                                 .heightIn(
@@ -196,9 +200,11 @@ constructor(
                     modifier = Modifier.fillMaxWidth().weight(1f).keepNaturalHeight(),
                 ) {
                     with(LocalDensity.current) {
+                        val dozing by keyguardInteractor.isDozing.collectAsStateWithLifecycle()
                         LockscreenElement(
                             Clock.Large,
-                            Modifier.thenIf(glass) { Modifier.glassPressTarget(LockscreenClockPress) }
+                            Modifier.clockGlass(dozing)
+                                .thenIf(glass) { Modifier.glassPressTarget(LockscreenClockPress) }
                                 .widthIn(min = clockBounds.width.toDp())
                                 .heightIn(min = clockBounds.height.toDp())
                                 .largeClockContentPart(),
