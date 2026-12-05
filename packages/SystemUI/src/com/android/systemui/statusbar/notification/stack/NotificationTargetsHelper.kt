@@ -169,11 +169,9 @@ class NotificationTargetsHelperImpl @Inject constructor() : NotificationTargetsH
                 } else {
                     // If the element is still a valid boundary, add it and stop iterating
                     if (leftElement != null && leftElement.isValidMagneticBoundary()) {
+                        // A boundary only rounds; it never moves with the swipe.
                         targets[leftIndex] =
-                            leftElement.toMagneticRoundableTarget(
-                                // Don't include the magnetic listener for a roundable boundary
-                                withMagneticRowListener = leftIndex > 0
-                            )
+                            leftElement.toMagneticRoundableTarget(withMagneticRowListener = false)
                     }
                     canMoveLeft = false
                 }
@@ -196,11 +194,9 @@ class NotificationTargetsHelperImpl @Inject constructor() : NotificationTargetsH
                 } else {
                     // If the element is still a valid boundary, add it and stop iterating
                     if (rightElement != null && rightElement.isValidMagneticBoundary()) {
+                        // A boundary only rounds; it never moves with the swipe.
                         targets[rightIndex] =
-                            rightElement.toMagneticRoundableTarget(
-                                // Don't include the magnetic listener for a roundable boundary
-                                withMagneticRowListener = rightIndex < targets.size - 1
-                            )
+                            rightElement.toMagneticRoundableTarget(withMagneticRowListener = false)
                     }
                     canMoveRight = false
                 }
