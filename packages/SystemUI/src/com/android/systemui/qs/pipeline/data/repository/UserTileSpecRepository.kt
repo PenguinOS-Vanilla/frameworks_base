@@ -8,7 +8,6 @@ import com.android.systemui.Flags.hsuQsChanges
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.qs.pipeline.data.model.RestoreData
-import com.android.systemui.qs.pipeline.shared.InternetTileMigration.migrateInternetTile
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.pipeline.shared.TilesUpgradePath
 import com.android.systemui.qs.pipeline.shared.logging.QSPipelineLogger
@@ -77,12 +76,10 @@ constructor(
             _tiles =
                 changeEvents
                     .scan(loadTilesFromSettingsAndParse(userId)) { current, change ->
+                        // The Internet tile is a user choice next to Wi-Fi and Mobile data, so it
+                        // is kept as saved instead of being turned into Wi-Fi.
                         change
                             .apply(current)
-                            // Apply this here in case a Change operation produced an `internet`
-                            // tile. We know that that should never happen and it should always
-                            // be replaced with `wifi`.
-                            .migrateInternetTile()
                             .also { afterRestore ->
                                 if (current != afterRestore) {
                                     if (change is RestoreTiles) {
@@ -195,13 +192,6 @@ constructor(
                 secureSettings.getStringForUser(SETTING, userId) ?: ""
             }
             .toTilesList()
-            .run {
-                migrateInternetTile().also { migrated ->
-                    if (migrated != this) {
-                        logger.logInternetTileMigrationOnTileLoad(userId)
-                    }
-                }
-            }
     }
 
     suspend fun reconcileRestore(restoreData: RestoreData, currentAutoAdded: Set<TileSpec>) {
