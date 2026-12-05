@@ -256,6 +256,10 @@ constructor(
                     quickSettingsContainerViewModel.penguin?.cosPanel(
                         quickSettingsContainerViewModel
                     ) == true,
+                panelWidth =
+                    quickSettingsContainerViewModel.penguin?.overlayPanelWidth(
+                        quickSettingsContainerViewModel
+                    ),
                 statusBarHeightPx = contentViewModel.statusBarHeightPx,
                 enableTransparency = contentViewModel.isTransparencyEnabled,
                 onScrimClicked = {

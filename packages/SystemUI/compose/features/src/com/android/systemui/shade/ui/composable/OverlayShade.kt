@@ -109,6 +109,8 @@ fun ContentScope.OverlayShade(
     header: @Composable () -> Unit,
     wide: Boolean = false,
     cosPanel: Boolean = false,
+    /** Width of the floating panel, instead of [Dimensions.PanelWidth]. */
+    panelWidth: Dp? = null,
     content: @Composable () -> Unit,
 ) {
     val isFullWidth = LocalSceneContainerPreloadedResources.current.isFullWidthShade
@@ -238,7 +240,7 @@ fun ContentScope.OverlayShade(
                         }
                         .then(
                             if (spanWide) Modifier.fillMaxWidth()
-                            else Modifier.width(Dimensions.PanelWidth)
+                            else Modifier.width(panelWidth ?: Dimensions.PanelWidth)
                         )
                         .thenIf(isFullWidth) {
                             Modifier.fillMaxHeight().clickable(

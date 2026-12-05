@@ -65,6 +65,9 @@ interface QsPanels {
 
     @Composable fun wideOverlay(viewModel: QuickSettingsContainerViewModel): Boolean
 
+    /** Width of the floating Quick Settings panel on large screens, or null for the default. */
+    @Composable fun overlayPanelWidth(viewModel: QuickSettingsContainerViewModel): Dp? = null
+
     /** Whether the Quick Settings shade should draw AOSP's own toolbar and body. */
     @Composable
     fun stockOverlay(viewModel: QuickSettingsContainerViewModel): Boolean = false
