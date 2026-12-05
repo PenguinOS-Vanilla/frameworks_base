@@ -32,7 +32,6 @@ import com.android.systemui.penguin.CosShadeSwitch
 import com.android.systemui.qs.panels.ui.viewmodel.EditModeViewModel
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.ui.viewmodel.SceneContainerArea.BottomEdge
-import com.android.systemui.scene.ui.viewmodel.SceneContainerArea.StartHalf
 import com.android.systemui.scene.ui.viewmodel.SceneContainerArea.TopEdgeStartHalf
 import com.android.systemui.scene.ui.viewmodel.UserActionsViewModel
 import dagger.assisted.AssistedFactory
@@ -75,14 +74,6 @@ constructor(
                     // The COS shade switches panels sideways, so drags down inside a panel, top
                     // edge included, stay in it.
                     if (!cosShade) {
-                        put(
-                            Swipe.Down(fromSource = StartHalf),
-                            ShowOverlay(
-                                Overlays.NotificationsShade,
-                                hideCurrentOverlays =
-                                    HideCurrentOverlays.Some(Overlays.QuickSettingsShade),
-                            ),
-                        )
                         put(
                             Swipe.Down(fromSource = TopEdgeStartHalf),
                             ShowOverlay(
