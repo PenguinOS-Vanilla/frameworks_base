@@ -1524,9 +1524,9 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 tint = getDebugScrimTint(scrimView);
             }
 
-            TrackTracer.legacyInstantForGroup("scrim", getScrimName(scrimView) + "_alpha",
+            TrackTracer.instantForGroup("scrim", getScrimName(scrimView) + "_alpha",
                     (int) (alpha * 255));
-            TrackTracer.legacyInstantForGroup("scrim", getScrimName(scrimView) + "_tint",
+            TrackTracer.instantForGroup("scrim", getScrimName(scrimView) + "_tint",
                     Color.alpha(tint));
             debugLog("updating scrim " + getScrimName(scrimView) + " color: " + tint);
             scrimView.setTint(tint);

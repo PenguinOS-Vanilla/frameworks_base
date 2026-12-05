@@ -330,7 +330,13 @@ fun ContentScope.CommunalScene(
         modifier =
             Modifier.element(Communal.Elements.Scrim)
                 .fillMaxSize()
-                .thenIf(isBlurred) { Modifier.blur("communal") { viewModel.blurRadiusPx } }
+                .then(
+                    if (isBlurred) {
+                        Modifier.blur("communal") { viewModel.blurRadiusPx }
+                    } else {
+                        Modifier
+                    }
+                )
                 .then(
                     if (isFocusable) {
                         Modifier.focusable()

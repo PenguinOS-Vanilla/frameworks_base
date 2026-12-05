@@ -149,7 +149,7 @@ class DefaultBlurChoreographer(
                 false,
                 lastScheduledBlurEffect.scale,
             )
-            TrackTracer.legacyInstantForGroup(
+            TrackTracer.instantForGroup(
                 traceTag,
                 "appliedBlurRadius",
                 lastScheduledBlurEffect.radius.toInt(),
@@ -191,7 +191,7 @@ class DefaultBlurChoreographer(
             logger.logSkipApplyBlur(blurEffect, false, lastScheduledBlurEffect)
             return
         }
-        TrackTracer.legacyInstantForGroup(traceTag, "preparedBlurRadius", newBlurRadius)
+        TrackTracer.instantForGroup(traceTag, "preparedBlurRadius", newBlurRadius)
         lastScheduledBlurEffect = blurEffect
         wasUpdateScheduledForThisFrame = true
         blurUtils.prepareBlur(newBlurRadius)

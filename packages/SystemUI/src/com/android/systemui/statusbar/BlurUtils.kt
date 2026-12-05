@@ -206,11 +206,8 @@ constructor(
         if (viewRootImpl == null || !viewRootImpl.surfaceControl.isValid) {
             return
         }
-        updateTransactionApplier(viewRootImpl)
-        val builder =
-            SyncRtSurfaceTransactionApplier.SurfaceParams.Builder(viewRootImpl.surfaceControl)
-        builder.withBlurThrottlingTargetFps(if (throttled) 30 else 0)
-        transactionApplier.scheduleApply(builder.build())
+        // The blur frame rate throttle needs SurfaceControl/SurfaceFlinger support this
+        // platform does not have yet, so throttling is a no-op.
     }
 
     private fun updateTransactionApplier(viewRootImpl: ViewRootImpl) {

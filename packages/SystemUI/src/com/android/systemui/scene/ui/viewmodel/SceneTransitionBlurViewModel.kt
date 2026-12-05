@@ -35,13 +35,10 @@ import com.android.compose.animation.scene.content.state.TransitionState.Transit
 import com.android.compose.animation.scene.content.state.TransitionState.Transition.OverlayTransition
 import com.android.compose.animation.scene.content.state.TransitionState.Transition.ReplaceOverlay
 import com.android.compose.animation.scene.content.state.TransitionState.Transition.ShowOrHideOverlay
-import com.android.systemui.Flags.checkDesktopModeForSpacialModelAppPushback
 import com.android.systemui.brightness.domain.interactor.BrightnessMirrorShowingInteractor
 import com.android.systemui.communal.domain.interactor.CommunalSettingsInteractor
 import com.android.systemui.communal.shared.model.CommunalBackgroundType
-import com.android.systemui.desktop.domain.interactor.DesktopModeInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
-import com.android.systemui.display.domain.interactor.FocusedDisplayInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState.AOD
@@ -85,11 +82,9 @@ constructor(
     private val blurConfig: BlurConfig,
     private val logger: BlurLogger,
     private val deviceEntryInteractor: DeviceEntryInteractor,
-    private val focusedDisplayInteractor: FocusedDisplayInteractor,
     brightnessMirrorShowingInteractor: BrightnessMirrorShowingInteractor,
     private val keyguardInteractor: KeyguardInteractor,
     private val shadeModeInteractor: ShadeModeInteractor,
-    private val desktopModeInteractor: DesktopModeInteractor,
     private val shadeDisplaysInteractor: ShadeDisplaysInteractor,
 ) : HydratedActivatable(true) {
 
@@ -97,16 +92,7 @@ constructor(
         get() = shadeDisplaysInteractor.displayId.value == Display.DEFAULT_DISPLAY
 
     private val disableZoomForMode: Boolean
-        get() {
-            val displayId = shadeDisplaysInteractor.displayId.value
-            return when {
-                !isShadeOnDefaultDisplay -> true
-                checkDesktopModeForSpacialModelAppPushback() ->
-                    desktopModeInteractor.isDisplayInDesktopMode(displayId)
-                        ?: shadeModeInteractor.isSplitShade
-                else -> shadeModeInteractor.isSplitShade
-            }
-        }
+        get() = !isShadeOnDefaultDisplay || shadeModeInteractor.isSplitShade
 
     private val ignoredSceneChanges: Set<SceneKey> =
         if (DepthControllerCleanupFlag.isEnabled) {
@@ -425,13 +411,9 @@ constructor(
         return 1f - max(scaleForBouncerOrCommunal, shadeScale)
     }
 
-    private fun getPushbackScale(): Float {
-        return if (focusedDisplayInteractor.isHomeFocused) {
-            BLUR_SCALE_SHADE_LAUNCHER
-        } else {
-            BLUR_SCALE_SHADE_APP
-        }
-    }
+    // No focused display interactor here to tell the launcher from an app; this path only runs
+    // with depth_controller_cleanup, which stays off.
+    private fun getPushbackScale(): Float = BLUR_SCALE_SHADE_APP
 
     private fun applyBlur(blurEffect: BlurEffect) {
         blurChoreographer.applyBlur(
