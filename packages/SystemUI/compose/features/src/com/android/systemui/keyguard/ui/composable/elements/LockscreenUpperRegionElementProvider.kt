@@ -368,14 +368,26 @@ constructor(
                 dimensionResource(R.dimen.notification_side_paddings_single) +
                     dimensionResource(R.dimen.notification_panel_margin_horizontal)
 
+            val narrowScene =
+                when {
+                    clockSize == ClockSize.SMALL -> NarrowScenes.SmallClock
+                    viewModel.isNotificationStackActive -> NarrowScenes.LargeClockWithNotifications
+                    else -> NarrowScenes.LargeClock
+                }
+            // The large clock is scaled down only with notifications, along with its move there.
+            val clockFit =
+                rememberClockFitScale(
+                    active = narrowScene == NarrowScenes.LargeClockWithNotifications,
+                    animationSpec =
+                        tween(
+                            if (viewModel.shouldSkipTransition) 1
+                            else CLOCK_CENTERING_DURATION_MILLIS,
+                            easing = Easings.Emphasized,
+                        ),
+                )
+            CompositionLocalProvider(LocalLargeClockScale provides { clockFit.shown }) {
             NestedScenes(
-                sceneKey =
-                    when {
-                        clockSize == ClockSize.SMALL -> NarrowScenes.SmallClock
-                        viewModel.isNotificationStackActive ->
-                            NarrowScenes.LargeClockWithNotifications
-                        else -> NarrowScenes.LargeClock
-                    },
+                sceneKey = narrowScene,
                 transitions = {
                     from(
                         from = NarrowScenes.LargeClock,
@@ -427,7 +439,8 @@ constructor(
             ) {
                 scene(NarrowScenes.LargeClock) {
                     when {
-                        customStyle != 0 -> CustomClockView()
+                        customStyle != 0 ->
+                            CustomClockView(Modifier.largeClockScale({ clockFit.shown }))
                         clockHidden -> { /* no clock */ }
                         else -> LockscreenElement(Region.Clock.Large)
                     }
@@ -468,21 +481,16 @@ constructor(
                                     )
                                 )
                         // Scale the clock down so the stack still has room for a notification.
-                        val clockScale =
-                            rememberClockFitScale(
-                                clockContent,
-                                with(LocalDensity.current) { clockAreaHeight.toPx() },
-                            )
+                        FitLargeClock(
+                            clockFit,
+                            clockContent,
+                            with(LocalDensity.current) { clockAreaHeight.toPx() },
+                        )
                         Column(Modifier.fillMaxSize()) {
                             Box(
                                 Modifier.fillMaxWidth()
                                     .height(clockAreaHeight)
-                                    .onGloballyPositioned { clockScale.areaTop = it.positionInRoot().y }
-                                    .graphicsLayer {
-                                        scaleX = clockScale.shown
-                                        scaleY = clockScale.shown
-                                        transformOrigin = TransformOrigin(0.5f, 0f)
-                                    }
+                                    .onGloballyPositioned { clockFit.areaTop = it.positionInRoot().y }
                             ) {
                                 CompositionLocalProvider(
                                     LocalLargeClockContentBottom provides clockContent
@@ -495,6 +503,7 @@ constructor(
                                                         Alignment.Top,
                                                         unbounded = true,
                                                     )
+                                                    .largeClockScale({ clockFit.shown })
                                                     .largeClockContentPart()
                                             )
                                         clockHidden -> { /* no clock */ }
@@ -544,6 +553,7 @@ constructor(
                         }
                     }
                 }
+            }
             }
         }
 

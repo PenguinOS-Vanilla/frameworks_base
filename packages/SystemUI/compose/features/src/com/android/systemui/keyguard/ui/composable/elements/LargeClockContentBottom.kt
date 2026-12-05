@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -20,6 +21,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.findRootCoordinates
 
@@ -78,15 +81,23 @@ class ClockFitScale {
         get() = shownState.value
 }
 
-/**
- * Scales the large clock content, reported to [content], so that it ends inside an area of
- * [areaHeightPx] from its top. The content's natural height is its drawn height over the scale
- * drawn, so the scale settles instead of chasing itself.
- */
+/** The large clock's fit scale while [active], animated with [animationSpec]. */
 @Composable
-fun rememberClockFitScale(content: LargeClockContentBottom, areaHeightPx: Float): ClockFitScale {
+fun rememberClockFitScale(active: Boolean, animationSpec: AnimationSpec<Float>): ClockFitScale {
     val fit = remember { ClockFitScale() }
-    LaunchedEffect(content, areaHeightPx) {
+    fit.shownState =
+        animateFloatAsState(
+            if (active) fit.target else 1f,
+            animationSpec,
+            label = "LargeClockFitScale",
+        )
+    return fit
+}
+
+/** Sets [fit] so the large clock content ends within [areaHeightPx]. */
+@Composable
+fun FitLargeClock(fit: ClockFitScale, content: LargeClockContentBottom, areaHeightPx: Float) {
+    LaunchedEffect(fit, content, areaHeightPx) {
         snapshotFlow { Triple(content.bottom, fit.areaTop, fit.shown) }
             .collect { (bottom, top, shown) ->
                 // Measure only at rest, where the reported bottom was drawn at this scale.
@@ -99,6 +110,23 @@ fun rememberClockFitScale(content: LargeClockContentBottom, areaHeightPx: Float)
                 if (abs(target - fit.target) > 0.01f) fit.target = target
             }
     }
-    fit.shownState = animateFloatAsState(fit.target, label = "LargeClockFitScale")
-    return fit
 }
+
+/**
+ * The large clock's fit scale, applied inside the clock element so scene transitions place it
+ * correctly.
+ */
+val LocalLargeClockScale = compositionLocalOf<(() -> Float)?> { null }
+
+/** Draws this large clock content at [scale], from its top center. */
+fun Modifier.largeClockScale(scale: (() -> Float)?): Modifier =
+    if (scale == null) {
+        this
+    } else {
+        graphicsLayer {
+            val s = scale()
+            scaleX = s
+            scaleY = s
+            transformOrigin = TransformOrigin(0.5f, 0f)
+        }
+    }

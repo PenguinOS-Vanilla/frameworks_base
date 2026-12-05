@@ -141,9 +141,13 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
+            val scale = LocalLargeClockScale.current
             if (clockFace?.isEnabled == true) {
                 // The face draws inside its placeholder, so the placeholder is the clock content.
-                clockFace.Placeholder(large = true, Modifier.fillMaxSize().largeClockContentPart())
+                clockFace.Placeholder(
+                    large = true,
+                    Modifier.fillMaxSize().largeClockScale(scale).largeClockContentPart(),
+                )
                 return
             }
             val glass = liquidGlassEnabled()
@@ -159,6 +163,7 @@ constructor(
                 verticalArrangement = Arrangement.Top,
                 modifier =
                     Modifier.fillMaxSize()
+                        .largeClockScale(scale)
                         .padding(top = dimensionResource(R.dimen.keyguard_clock_top_margin)),
             ) {
                 Column(
