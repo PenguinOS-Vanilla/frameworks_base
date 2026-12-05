@@ -19,6 +19,7 @@ package com.android.systemui.qs.ui.composable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.clipScrollableContainer
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
@@ -423,7 +424,14 @@ private fun ContentScope.QuickSettingsContent(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
-                Modifier.fillMaxSize().overscroll(verticalOverscrollEffect).padding(navBarInsets),
+                Modifier.fillMaxSize()
+                    // A tap anywhere outside an open brightness, volume or media sheet closes it,
+                    // not only on the tiles around it. Nothing happens without an open sheet.
+                    .clickable(interactionSource = null, indication = null) {
+                        viewModel.qsContainerViewModel.penguin?.onScrimClicked()
+                    }
+                    .overscroll(verticalOverscrollEffect)
+                    .padding(navBarInsets),
         ) {
             Box(modifier = Modifier.fillMaxSize().weight(1f)) {
                 Column(
