@@ -315,7 +315,9 @@ private fun ContentScope.ExpandedShadeHeaderContent(
     viewModel: ShadeHeaderViewModel,
     modifier: Modifier,
 ) {
-    val useExpandedFormat by remember { derivedStateOf { shouldUseExpandedFormat(layoutState) } }
+    // The carrier group owns the signal bars in this header, so hide them from the chip for the
+    // whole transition instead of swapping them over once progress crosses the midpoint.
+    val useExpandedFormat = !viewModel.isPrivacyChipVisible
 
     val textColor = ShadeHeader.Colors.textColor
 
