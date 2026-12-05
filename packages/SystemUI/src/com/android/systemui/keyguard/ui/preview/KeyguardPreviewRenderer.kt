@@ -56,6 +56,7 @@ import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dagger.qualifiers.MainImmediate
 import com.android.systemui.keyguard.shared.model.ClockSizeSetting
 import com.android.systemui.keyguard.ui.binder.KeyguardPreviewClockViewBinder
+import com.android.systemui.keyguard.ui.view.ClockGlassViewEffect
 import com.android.systemui.keyguard.ui.binder.KeyguardPreviewSmartspaceViewBinder
 import com.android.systemui.keyguard.ui.binder.KeyguardQuickAffordanceViewBinder
 import com.android.systemui.keyguard.ui.view.KeyguardRootView
@@ -132,6 +133,7 @@ constructor(
     private var smallDateView: View? = null
 
     private val disposables = DisposableHandles()
+    private val clockGlass = mutableListOf<() -> Unit>()
     private var isDestroyed = false
 
     private val shortcutsBindings = mutableSetOf<KeyguardQuickAffordanceViewBinder.Binding>()
@@ -142,6 +144,7 @@ constructor(
         clockController.isPreview = true
         clockController.registerListeners()
         disposables += DisposableHandle { clockController.unregisterListeners() }
+        disposables += DisposableHandle { clearClockGlass() }
         clockController.setFallbackWeatherData(WeatherData.getPlaceholderWeatherData())
 
         quickAffordancesCombinedViewModel.enablePreviewMode(
@@ -463,11 +466,21 @@ constructor(
         // before setting clock to clockEventController to avoid updateColor with seedColor == null
         // So in update colors, it should already have the correct theme in clockFaceController
         clockController.clock = clock
+        // The clock glass switch is in the clock editor, so its preview shows the glass too.
+        clearClockGlass()
+        listOf(clock.smallClock.view, clock.largeClock.view).forEach {
+            clockGlass += ClockGlassViewEffect(it).attach()
+        }
         // When set clock to clockController,it will reset fontsize based on context.resources
         // We need to override it with overlaid resources
         clock.largeClock.events.onFontSettingChanged(
             resources.getDimensionPixelSize(clocksR.dimen.large_clock_text_size).toFloat()
         )
+    }
+
+    private fun clearClockGlass() {
+        clockGlass.forEach { it() }
+        clockGlass.clear()
     }
 
     @ThemeStyle.Type
