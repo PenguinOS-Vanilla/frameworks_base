@@ -30,6 +30,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -186,7 +188,7 @@ constructor(
                             dimensionResource(R.dimen.smartspace_padding_vertical),
                             Alignment.CenterVertically,
                         ),
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxWidth().weight(1f).keepNaturalHeight(),
                 ) {
                     with(LocalDensity.current) {
                         LockscreenElement(
@@ -209,5 +211,19 @@ constructor(
                 }
             }
         }
+    }
+}
+
+/**
+ * Lays the content out at its natural height: centered when it fits, from the top when it does not.
+ */
+private fun Modifier.keepNaturalHeight(): Modifier = layout { measurable, constraints ->
+    val placeable =
+        measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    val height =
+        if (constraints.hasBoundedHeight) constraints.maxHeight
+        else placeable.height.coerceAtLeast(constraints.minHeight)
+    layout(placeable.width, height) {
+        placeable.place(0, ((height - placeable.height) / 2).coerceAtLeast(0))
     }
 }

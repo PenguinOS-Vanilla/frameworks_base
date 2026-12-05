@@ -21,7 +21,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 
 /**
  * Where the large clock content (face and date row) ends, in root coordinates.
@@ -54,8 +54,12 @@ fun Modifier.largeClockContentPart(): Modifier {
     val collector = LocalLargeClockContentBottom.current ?: return this
     val part = remember { Any() }
     DisposableEffect(collector) { onDispose { collector.remove(part) } }
-    // The bounds take the clock's fit scale into account, unlike position plus size.
-    return onGloballyPositioned { collector.report(part, it.boundsInRoot().bottom) }
+    // The unclipped bounds take the clock's fit scale into account, unlike position plus
+    // size, and reach past the clock area when the content does.
+    return onGloballyPositioned {
+        val bottom = it.findRootCoordinates().localBoundingBoxOf(it, clipBounds = false).bottom
+        collector.report(part, bottom)
+    }
 }
 
 /** The smallest the large clock is scaled to, to leave notifications room under it. */
