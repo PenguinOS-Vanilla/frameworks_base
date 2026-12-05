@@ -450,9 +450,11 @@ private class NoFlingBounceOverscrollEffect(private val effect: OverscrollEffect
         velocity: Velocity,
         performFling: suspend (Velocity) -> Velocity,
     ) {
+        // The overscroll effect bounces with what performFling reports as not consumed; report
+        // the whole fling as consumed so the panel settles where it lands.
         effect.applyToFling(velocity) { available ->
             performFling(available)
-            Velocity.Zero
+            available
         }
     }
 }
