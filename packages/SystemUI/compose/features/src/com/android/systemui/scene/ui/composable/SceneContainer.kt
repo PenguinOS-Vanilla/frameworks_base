@@ -71,6 +71,7 @@ import com.android.systemui.ribbon.ui.composable.BottomRightCornerRibbon
 import com.android.systemui.scene.shared.flag.DepthControllerCleanupFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.SceneDataSourceDelegator
+import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.view.SceneJankMonitor
 import com.android.systemui.scene.ui.view.SceneTransitionLatencyMonitor
 import com.android.systemui.scene.ui.viewmodel.SceneContainerViewModel
@@ -307,6 +308,10 @@ private fun InternalSceneContainer(
 
     val verticalOverlayEffectFactory =
         remember(overlayEffectFactory) { VerticalOnlyOverscrollFactory(overlayEffectFactory) }
+    val shadeSceneEffectFactory =
+        remember(offsetOverscrollEffectFactory) {
+            NoFlingBounceOverscrollFactory(offsetOverscrollEffectFactory)
+        }
     val verticalQuickSettingsOverscroll =
         remember(quickSettingsShadeOverscroll) {
             quickSettingsShadeOverscroll?.let { VerticalOnlyOverscrollFactory(it) }
@@ -342,7 +347,12 @@ private fun InternalSceneContainer(
                 scene(
                     key = sceneKey,
                     userActions = userActionsByContentKey.getOrDefault(sceneKey, emptyMap()),
-                    effectFactory = offsetOverscrollEffectFactory,
+                    effectFactory =
+                        if (sceneKey == Scenes.Shade || sceneKey == Scenes.QuickSettings) {
+                            shadeSceneEffectFactory
+                        } else {
+                            offsetOverscrollEffectFactory
+                        },
                     alwaysCompose = scene.alwaysCompose,
                 ) {
                     // Activate the scene.
@@ -405,6 +415,46 @@ private fun InternalSceneContainer(
 
 object SceneContainerDefaults {
     val SwipeVelocityThreshold = 250.dp
+}
+
+/**
+ * Shade scenes keep the drag overscroll but drop a fling's left-over velocity, so the panel does
+ * not bounce after opening.
+ */
+private class NoFlingBounceOverscrollFactory(private val delegate: OverscrollFactory) :
+    OverscrollFactory {
+    override fun createOverscrollEffect(): OverscrollEffect =
+        NoFlingBounceOverscrollEffect(delegate.createOverscrollEffect())
+
+    override fun equals(other: Any?): Boolean =
+        other is NoFlingBounceOverscrollFactory && other.delegate == delegate
+
+    override fun hashCode(): Int = delegate.hashCode()
+}
+
+private class NoFlingBounceOverscrollEffect(private val effect: OverscrollEffect) :
+    OverscrollEffect {
+    override val isInProgress: Boolean
+        get() = effect.isInProgress
+
+    override val node: DelegatableNode
+        get() = effect.node
+
+    override fun applyToScroll(
+        delta: Offset,
+        source: NestedScrollSource,
+        performScroll: (Offset) -> Offset,
+    ): Offset = effect.applyToScroll(delta, source, performScroll)
+
+    override suspend fun applyToFling(
+        velocity: Velocity,
+        performFling: suspend (Velocity) -> Velocity,
+    ) {
+        effect.applyToFling(velocity) { available ->
+            performFling(available)
+            Velocity.Zero
+        }
+    }
 }
 
 /**
