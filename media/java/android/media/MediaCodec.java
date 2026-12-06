@@ -30,6 +30,8 @@ import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
+import android.app.ActivityThread;
+import android.app.Application;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.graphics.ImageFormat;
 import android.graphics.Rect;
@@ -46,6 +48,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.PersistableBundle;
 import android.os.Trace;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Surface;
 
@@ -2445,6 +2448,51 @@ final public class MediaCodec {
                 descrambler != null ? descrambler.getBinder() : null, flags);
     }
 
+    /**
+     * Experimental (Settings > Sound): let Dolby Atmos decoders hand the system their channels
+     * instead of a headphone mix, so the spatializer renders them. Players such as Apple Music
+     * never ask for more than stereo, which keeps Atmos away from spatial audio.
+     */
+    private static final String ATMOS_MULTICHANNEL_SETTING = "atmos_multichannel_output";
+    private static final int ATMOS_MAX_OUTPUT_CHANNELS = 8;
+
+    @Nullable
+    private static MediaFormat maybeRequestMultichannelOutput(
+            @Nullable MediaFormat format, @ConfigureFlag int flags) {
+        if (format == null || (flags & CONFIGURE_FLAG_ENCODE) != 0
+                || format.containsKey(MediaFormat.KEY_MAX_OUTPUT_CHANNEL_COUNT)) {
+            return format;
+        }
+        String mime = format.getString(MediaFormat.KEY_MIME);
+        if (!MediaFormat.MIMETYPE_AUDIO_EAC3_JOC.equals(mime)
+                && !MediaFormat.MIMETYPE_AUDIO_AC4.equals(mime)) {
+            return format;
+        }
+        try {
+            Application app = ActivityThread.currentApplication();
+            if (app == null || Settings.System.getInt(app.getContentResolver(),
+                    ATMOS_MULTICHANNEL_SETTING, 0) == 0) {
+                return format;
+            }
+            AudioManager audioManager = app.getSystemService(AudioManager.class);
+            Spatializer spatializer = audioManager != null ? audioManager.getSpatializer() : null;
+            if (spatializer == null || !spatializer.isEnabled() || !spatializer.isAvailable()
+                    || spatializer.getImmersiveAudioLevel()
+                            == Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE) {
+                return format;
+            }
+            MediaFormat multichannel = new MediaFormat(format);
+            multichannel.setInteger(
+                    MediaFormat.KEY_MAX_OUTPUT_CHANNEL_COUNT, ATMOS_MAX_OUTPUT_CHANNELS);
+            Log.i(TAG, "Requesting " + ATMOS_MAX_OUTPUT_CHANNELS
+                    + " output channels for " + mime + " for the spatializer");
+            return multichannel;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Cannot check multichannel Atmos output", e);
+            return format;
+        }
+    }
+
     private static final int BUFFER_MODE_INVALID = -1;
     private static final int BUFFER_MODE_LEGACY = 0;
     private static final int BUFFER_MODE_BLOCK = 1;
@@ -2473,6 +2521,8 @@ final public class MediaCodec {
 
         String[] keys = null;
         Object[] values = null;
+
+        format = maybeRequestMultichannelOutput(format, flags);
 
         if (format != null) {
             Map<String, Object> formatMap = format.getMap();
