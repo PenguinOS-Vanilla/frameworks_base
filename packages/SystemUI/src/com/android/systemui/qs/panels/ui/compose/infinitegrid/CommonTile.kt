@@ -409,11 +409,16 @@ fun Modifier.tileTestTag(iconOnly: Boolean): Modifier {
  */
 @Composable
 fun Modifier.largeTilePadding(isDualTarget: Boolean = false): Modifier {
+    val style = LocalQsPanels.current?.panels?.tileStyle()
     return padding(
-        start =
-            LocalQsPanels.current?.panels?.tileStyle()?.startPadding()
-                ?: CommonTileDefaults.StartPadding,
-        end = if (isDualTarget) CommonTileDefaults.DualTargetEndPadding else TileEndPadding,
+        start = style?.startPadding() ?: CommonTileDefaults.StartPadding,
+        end =
+            when {
+                // The styled pills round off at the end: keep long labels clear of the curve.
+                style?.iconHalo == true -> CommonTileDefaults.HaloTileEndPadding
+                isDualTarget -> CommonTileDefaults.DualTargetEndPadding
+                else -> TileEndPadding
+            },
     )
 }
 
@@ -524,6 +529,7 @@ object CommonTileDefaults {
     val SideIconHeight = 20.dp
     val ChevronSize = 14.dp
     val TileEndPadding = 12.dp
+    val HaloTileEndPadding = 20.dp
     val TileArrangementPadding = 6.dp
     val IconSize = 26.dp
     val TileStartPadding = 23.dp
