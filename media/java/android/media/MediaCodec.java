@@ -2459,8 +2459,7 @@ final public class MediaCodec {
     @Nullable
     private static MediaFormat maybeRequestMultichannelOutput(
             @Nullable MediaFormat format, @ConfigureFlag int flags) {
-        if (format == null || (flags & CONFIGURE_FLAG_ENCODE) != 0
-                || format.containsKey(MediaFormat.KEY_MAX_OUTPUT_CHANNEL_COUNT)) {
+        if (format == null || (flags & CONFIGURE_FLAG_ENCODE) != 0) {
             return format;
         }
         String mime = format.getString(MediaFormat.KEY_MIME);
@@ -2468,24 +2467,44 @@ final public class MediaCodec {
                 && !MediaFormat.MIMETYPE_AUDIO_AC4.equals(mime)) {
             return format;
         }
+        int requested = -1;
         try {
+            if (format.containsKey(MediaFormat.KEY_MAX_OUTPUT_CHANNEL_COUNT)) {
+                requested = format.getInteger(MediaFormat.KEY_MAX_OUTPUT_CHANNEL_COUNT);
+            }
             Application app = ActivityThread.currentApplication();
-            if (app == null || Settings.System.getInt(app.getContentResolver(),
+            if (app == null) {
+                Log.i(TAG, "Atmos multichannel: no application for " + mime);
+                return format;
+            }
+            if (Settings.System.getInt(app.getContentResolver(),
                     ATMOS_MULTICHANNEL_SETTING, 0) == 0) {
+                Log.i(TAG, "Atmos multichannel: off for " + mime + " (app max " + requested + ")");
                 return format;
             }
             AudioManager audioManager = app.getSystemService(AudioManager.class);
             Spatializer spatializer = audioManager != null ? audioManager.getSpatializer() : null;
-            if (spatializer == null || !spatializer.isEnabled() || !spatializer.isAvailable()
-                    || spatializer.getImmersiveAudioLevel()
-                            == Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE) {
+            boolean enabled = spatializer != null && spatializer.isEnabled();
+            boolean available = spatializer != null && spatializer.isAvailable();
+            int level = spatializer != null
+                    ? spatializer.getImmersiveAudioLevel()
+                    : Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
+            if (!enabled || !available || level == Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE) {
+                Log.i(TAG, "Atmos multichannel: spatializer not usable for " + mime
+                        + " (enabled " + enabled + ", available " + available
+                        + ", level " + level + ", app max " + requested + ")");
+                return format;
+            }
+            if (requested >= ATMOS_MAX_OUTPUT_CHANNELS) {
+                Log.i(TAG, "Atmos multichannel: app already asks for " + requested
+                        + " channels for " + mime);
                 return format;
             }
             MediaFormat multichannel = new MediaFormat(format);
             multichannel.setInteger(
                     MediaFormat.KEY_MAX_OUTPUT_CHANNEL_COUNT, ATMOS_MAX_OUTPUT_CHANNELS);
-            Log.i(TAG, "Requesting " + ATMOS_MAX_OUTPUT_CHANNELS
-                    + " output channels for " + mime + " for the spatializer");
+            Log.i(TAG, "Requesting " + ATMOS_MAX_OUTPUT_CHANNELS + " output channels for "
+                    + mime + " for the spatializer (app max " + requested + ")");
             return multichannel;
         } catch (RuntimeException e) {
             Log.w(TAG, "Cannot check multichannel Atmos output", e);
