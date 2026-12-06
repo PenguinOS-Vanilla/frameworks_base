@@ -12303,6 +12303,9 @@ public class AudioService extends IAudioService.Stub
         }
     }
 
+    private static final String SPATIAL_AUDIO_STEREO_SETTING = "spatial_audio_stereo";
+    private static final String STEREO_SPATIALIZATION_PROP = "persist.audio.stereo_spatialization";
+
     private class SettingsObserver extends ContentObserver {
 
         SettingsObserver() {
@@ -12338,6 +12341,10 @@ public class AudioService extends IAudioService.Stub
 
             mContentResolver.registerContentObserver(Settings.Secure.getUriFor(
                     Settings.Secure.VOICE_INTERACTION_SERVICE), false, this);
+
+            mContentResolver.registerContentObserver(Settings.Global.getUriFor(
+                    SPATIAL_AUDIO_STEREO_SETTING), false, this);
+            updateStereoSpatialization(mContentResolver);
         }
 
         @Override
@@ -12362,6 +12369,8 @@ public class AudioService extends IAudioService.Stub
                 updateBtWiredCoPlay(mContentResolver);
             }
 
+            updateStereoSpatialization(mContentResolver);
+
             synchronized (mSurroundLock) {
                 updateEncodedSurroundOutput();
                 sendEnabledSurroundFormats(mContentResolver, mSurroundModeChanged);
@@ -12370,6 +12379,24 @@ public class AudioService extends IAudioService.Stub
             synchronized (mAssistantUidLock) {
                 updateAssistantUIdLocked(/* forceUpdate= */ false);
             }
+        }
+
+        /**
+         * Mirrors the "Spatialize stereo audio" switch into the property audio policy reads, so
+         * stereo tracks started afterwards are routed through the spatializer too.
+         */
+        private void updateStereoSpatialization(ContentResolver cr) {
+            final boolean enabled = mSettings.getGlobalInt(cr, SPATIAL_AUDIO_STEREO_SETTING, 0) != 0;
+            if (SystemProperties.getBoolean(STEREO_SPATIALIZATION_PROP, false) == enabled) {
+                return;
+            }
+            try {
+                SystemProperties.set(STEREO_SPATIALIZATION_PROP, enabled ? "true" : "false");
+            } catch (RuntimeException e) {
+                Log.e(TAG, "Cannot set " + STEREO_SPATIALIZATION_PROP, e);
+                return;
+            }
+            onRoutingUpdatedFromNative();
         }
 
         private void updateShowAppVolume(ContentResolver cr) {
