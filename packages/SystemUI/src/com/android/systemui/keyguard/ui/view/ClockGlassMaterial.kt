@@ -11,6 +11,7 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Bitmap
+import android.net.Uri
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -40,6 +41,9 @@ import kotlin.math.sqrt
 const val CLOCK_GLASS_SETTING = "lock_screen_clock_glass"
 
 private const val TAG = "ClockGlass"
+
+/** The wallpaper & style gallery draws its live wallpapers here as a still picture. */
+private val GALLERY_URI = Uri.parse("content://com.android.wallpaper.clockglass/wallpaper")
 
 /** Draws a clock [view] as glass for the picker previews. Run the returned handle to stop. */
 class ClockGlassViewEffect(private val view: View) : ViewTreeObserver.OnPreDrawListener {
@@ -137,6 +141,8 @@ class ClockGlassViewEffect(private val view: View) : ViewTreeObserver.OnPreDrawL
         shader.setFloatUniform("mapW", 0f, 0f, 1f)
         shader.setFloatUniform("glyphSize", w, h)
         shader.setFloatUniform("glyphOrigin", 0f, 0f)
+        shader.setFloatUniform("shadowOffset", 0f, -3f / scale)
+        shader.setFloatUniform("shadowRadius", 10f / scale, 10f / scale)
         // Like Lunaris, the glass reads a softened copy of the digits so its edges stay smooth.
         val soften = GLYPH_SOFTEN_DP * view.resources.displayMetrics.density
         view.setRenderEffect(
@@ -194,8 +200,8 @@ class ClockGlassMaterial(
             setFloatUniform("dateLens", 0f)
             setFloatUniform("dateFade", 1f)
             setFloatUniform("shadowStrength", 0.35f)
-            setFloatUniform("shadowOffset", 0f, -6f)
-            setFloatUniform("shadowRadius", 24f, 24f)
+            setFloatUniform("shadowOffset", 0f, -3f)
+            setFloatUniform("shadowRadius", 10f, 10f)
             setFloatUniform("outline", 0f)
             setColorUniform("tint", Color.WHITE)
             setFloatUniform("tintOpacity", 0.2f)
@@ -328,6 +334,13 @@ object ClockGlassWallpaper {
             generation++
             appContext?.let { load(it, keyFor(it)) }
         }
+    private val galleryChanged =
+        object : ContentObserver(main) {
+            override fun onChange(selfChange: Boolean) {
+                generation++
+                appContext?.let { load(it, keyFor(it)) }
+            }
+        }
 
     fun listen(context: Context, listener: Runnable) {
         val app = context.applicationContext ?: context
@@ -336,6 +349,15 @@ object ClockGlassWallpaper {
             manager = app.getSystemService(WallpaperManager::class.java)
             runCatching { manager?.addOnColorsChangedListener(changed, main, UserHandle.USER_ALL) }
                 .onFailure { Log.w(TAG, "Cannot watch wallpaper changes", it) }
+            runCatching {
+                    app.contentResolver.registerContentObserver(
+                        GALLERY_URI,
+                        true,
+                        galleryChanged,
+                        UserHandle.USER_ALL,
+                    )
+                }
+                .onFailure { Log.w(TAG, "Cannot watch the gallery wallpaper", it) }
         }
         listeners.add(listener)
     }
@@ -392,8 +414,19 @@ object ClockGlassWallpaper {
         val which =
             if (wm.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0) WallpaperManager.FLAG_LOCK
             else WallpaperManager.FLAG_SYSTEM
-        // A live wallpaper has no picture to sample.
-        if (wm.getWallpaperInfo(which) != null) return null
+        // A live wallpaper has no picture to sample, but the gallery's ones draw one for the glass.
+        val live = wm.getWallpaperInfo(which)
+        if (live != null) {
+            if (live.packageName != "com.android.wallpaper" ||
+                (!live.serviceName.endsWith(".GalleryWallpaperService") &&
+                    !live.serviceName.endsWith(".GalleryEffectService"))) return null
+            val uri = GALLERY_URI.buildUpon()
+                .appendQueryParameter("width", width.toString())
+                .appendQueryParameter("height", height.toString())
+                .appendQueryParameter("lock", if (which == WallpaperManager.FLAG_LOCK) "1" else "0")
+                .build()
+            return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        }
         fun open() = wm.getWallpaperFile(which)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open()?.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, bounds) }

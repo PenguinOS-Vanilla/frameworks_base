@@ -983,14 +983,13 @@ constructor(
 
     @Composable
     private fun CustomClockView(modifier: Modifier = Modifier) {
-        val dozing by keyguardInteractor.isDozing.collectAsStateWithLifecycle()
         AndroidView(
             // Preserve caller measurement/bounds modifiers while keeping the clock's natural height.
+            // The clock style draws its own glass, digit by digit, like Lunaris.
             modifier =
                 modifier
                     .fillMaxWidth()
-                    .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .clockGlass(dozing),
+                    .wrapContentHeight(Alignment.Top, unbounded = true),
             factory = { ctx ->
                 LayoutInflater.from(ctx).inflate(R.layout.keyguard_clock_style, null) as ClockStyle
             },
