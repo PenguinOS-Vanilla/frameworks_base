@@ -1268,12 +1268,12 @@ public class HeadsUpManagerImpl
         @Override
         public void onDozingChanged(boolean isDozing) {
             mDozing = isDozing;
-            if (!isDozing) {
-                // Let's make sure all huns we got while dozing time out within the normal timeout
-                // duration. Otherwise they could get stuck for a very long time
-                for (HeadsUpEntry entry : getHeadsUpEntryList()) {
-                    entry.updateEntry(true /* updatePostTime */, "onDozingChanged(false)");
-                }
+            // Let's make sure all huns we got while dozing time out within the normal timeout
+            // duration. Otherwise they could get stuck for a very long time. A hun posted just
+            // before dozing started was timed as a heads up and would end its pulse early, so it
+            // gets the ambient notification timeout instead.
+            for (HeadsUpEntry entry : getHeadsUpEntryList()) {
+                entry.updateEntry(true /* updatePostTime */, "onDozingChanged(" + isDozing + ")");
             }
         }
     };
