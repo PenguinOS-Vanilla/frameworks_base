@@ -59,6 +59,7 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.shared.transition.KeyguardTransitionAnimationCallback
 import com.android.systemui.keyguard.ui.composable.elements.LockscreenElements
+import com.android.systemui.keyguard.ui.composable.elements.clockGlass
 import com.android.systemui.keyguard.ui.composable.modifier.nonAuthUI
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenBehindScrimViewModel
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenContentViewModel
@@ -307,15 +308,18 @@ class LockscreenContent(
         }
         player?.ArtGestures()
         if (fluidClock) {
-            clockFace?.Overlay(
-                alpha = {
-                    min(viewModel.alpha, contentAlphaAnimatable.value) *
-                        (1f - covered()) *
-                        (1f - LockscreenStack.clockCover) *
-                        aodContent()
-                },
-                unlocking = toGone,
-            )
+            val dozing by clockInteractor.isDozing.collectAsStateWithLifecycle()
+            Box(Modifier.fillMaxSize().clockGlass(dozing)) {
+                clockFace?.Overlay(
+                    alpha = {
+                        min(viewModel.alpha, contentAlphaAnimatable.value) *
+                            (1f - covered()) *
+                            (1f - LockscreenStack.clockCover) *
+                            aodContent()
+                    },
+                    unlocking = toGone,
+                )
+            }
         }
         LockscreenFrontScrim(lockscreenFrontScrimViewModel)
     }

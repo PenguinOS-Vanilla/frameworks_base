@@ -40,8 +40,8 @@ import com.android.systemui.keyguard.ui.view.ClockGlassWallpaper
 /**
  * Draws this clock as glass over the lock wallpaper while [enabled] and not [dozing]: the clock's
  * own drawing is only the shape, filled with the blurred wallpaper behind it, refracted at the
- * edges and lit along its rim. A live wallpaper has no picture to sample, so the clock keeps its
- * colour there.
+ * edges and lit along its rim. A wallpaper with no picture to sample (live or built-in) gives
+ * the glass its thumbnail or colours instead.
  */
 @Composable
 fun Modifier.clockGlass(dozing: Boolean): Modifier {

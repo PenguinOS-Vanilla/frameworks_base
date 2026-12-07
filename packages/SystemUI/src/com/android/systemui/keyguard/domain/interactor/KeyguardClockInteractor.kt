@@ -71,6 +71,8 @@ constructor(
     private val isOnAod: Flow<Boolean> =
         keyguardTransitionInteractor.currentKeyguardState.map { it == AOD }
 
+    val isDozing: StateFlow<Boolean> = keyguardInteractor.isDozing
+
     /**
      * The clock size setting explicitly selected by the user. When it is `SMALL`, the large clock
      * is never shown. When it is `DYNAMIC`, the clock size gets determined based on a combination

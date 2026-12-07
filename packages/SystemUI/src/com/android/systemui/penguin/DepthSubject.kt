@@ -41,6 +41,9 @@ interface DepthSubject {
      */
     fun setMediaCardBounds(bounds: android.graphics.Rect?)
 
+    /** Window bounds of a lock screen clock drawn by [owner], or null when gone. */
+    fun setClockBounds(owner: Any, bounds: android.graphics.Rect?) {}
+
     companion object {
         @JvmStatic var instance: DepthSubject? = null
 

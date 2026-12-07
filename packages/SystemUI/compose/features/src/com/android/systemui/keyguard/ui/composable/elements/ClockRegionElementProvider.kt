@@ -27,20 +27,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAndroidRect
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.customization.clocks.R as clocksR
 import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
+import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
+import com.android.systemui.penguin.DepthSubject
 import com.android.systemui.penguin.LockscreenClockFace
 import com.android.systemui.plugins.keyguard.VRectF
 import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscreenElement.ElementSource
@@ -83,7 +89,7 @@ constructor(
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
             if (clockFace?.isEnabled == true) {
-                clockFace.Placeholder(large = false, Modifier)
+                clockFace.Placeholder(large = false, Modifier.depthClockArea())
                 return
             }
             val glass = liquidGlassEnabled()
@@ -114,7 +120,8 @@ constructor(
                                 .heightIn(
                                     min = clockBounds.height.toDp(),
                                     max = dimensionResource(clocksR.dimen.small_clock_height),
-                                ),
+                                )
+                                .depthClockArea(),
                         )
                     }
 
@@ -150,7 +157,10 @@ constructor(
                 // The face draws inside its placeholder, so the placeholder is the clock content.
                 clockFace.Placeholder(
                     large = true,
-                    Modifier.fillMaxSize().largeClockScale(scale).largeClockContentPart(),
+                    Modifier.fillMaxSize()
+                        .largeClockScale(scale)
+                        .largeClockContentPart()
+                        .depthClockArea(),
                 )
                 return
             }
@@ -207,7 +217,8 @@ constructor(
                                 .thenIf(glass) { Modifier.glassPressTarget(LockscreenClockPress) }
                                 .widthIn(min = clockBounds.width.toDp())
                                 .heightIn(min = clockBounds.height.toDp())
-                                .largeClockContentPart(),
+                                .largeClockContentPart()
+                                .depthClockArea(),
                         )
                     }
                     if (shouldDateWeatherBeBelowLargeClock) {
@@ -228,6 +239,16 @@ constructor(
 /**
  * Lays the content out at its natural height: centered when it fits, from the top when it does not.
  */
+/** Tells the depth wallpaper where this clock is, so its subject is drawn only over it. */
+@Composable
+private fun Modifier.depthClockArea(): Modifier {
+    val owner = remember { Any() }
+    DisposableEffect(owner) { onDispose { DepthSubject.get()?.setClockBounds(owner, null) } }
+    return onGloballyPositioned {
+        DepthSubject.get()?.setClockBounds(owner, it.boundsInWindow().toAndroidRect())
+    }
+}
+
 private fun Modifier.keepNaturalHeight(): Modifier = layout { measurable, constraints ->
     val placeable =
         measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))

@@ -37,6 +37,8 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import com.android.systemui.clocks.glass.ClockGlassWallpaper as CustomClockGlassWallpaper
+import com.android.systemui.clocks.glass.glassFallbackPicture
 
 const val CLOCK_GLASS_SETTING = "lock_screen_clock_glass"
 
@@ -328,6 +330,9 @@ object ClockGlassWallpaper {
     private var materialKey: Key? = null
     private var materialGeneration = -1
     private var loading: Key? = null
+    // Media artwork drawn over the lock wallpaper, and the glass made from it.
+    private var artwork: Bitmap? = null
+    private var artworkMaterial: ClockGlassMaterial? = null
 
     private val changed =
         WallpaperManager.OnColorsChangedListener { _, _ ->
@@ -366,8 +371,42 @@ object ClockGlassWallpaper {
         listeners.remove(listener)
     }
 
+    /**
+     * Fills the glass with [bitmap] while media artwork covers the wallpaper; null returns to the
+     * wallpaper.
+     */
+    fun setArtwork(context: Context, bitmap: Bitmap?) {
+        if (bitmap === artwork) return
+        artwork = bitmap
+        artworkMaterial = null
+        CustomClockGlassWallpaper.setArtwork(bitmap)
+        if (bitmap == null) {
+            listeners.toList().forEach { it.run() }
+            return
+        }
+        val key = keyFor(context)
+        worker.execute {
+            val result =
+                runCatching {
+                        ClockGlassMaterial.prepare(
+                            centerCrop(bitmap, key.width, key.height),
+                            key.width,
+                            key.height,
+                        )
+                    }
+                    .onFailure { Log.w(TAG, "Cannot prepare the clock glass from artwork", it) }
+                    .getOrNull()
+            main.post {
+                if (artwork !== bitmap) return@post
+                artworkMaterial = result
+                listeners.toList().forEach { it.run() }
+            }
+        }
+    }
+
     /** The material for the screen as it is now, or null while it loads or without one. */
     fun current(context: Context): ClockGlassMaterial? {
+        if (artwork != null) artworkMaterial?.let { return it }
         val key = keyFor(context)
         if (key != materialKey || materialGeneration != generation) load(context, key)
         return material.takeIf { key == materialKey }
@@ -393,9 +432,12 @@ object ClockGlassWallpaper {
             val result =
                 runCatching {
                         val userContext = app.createContextAsUser(UserHandle.of(key.user), 0)
-                        decode(userContext, key.width, key.height)?.let {
-                            ClockGlassMaterial.prepare(it, key.width, key.height)
-                        }
+                        val picture =
+                            runCatching { decode(userContext, key.width, key.height) }
+                                .onFailure { Log.w(TAG, "Cannot read the wallpaper", it) }
+                                .getOrNull()
+                                ?: glassFallbackPicture(userContext, key.width, key.height)
+                        ClockGlassMaterial.prepare(picture, key.width, key.height)
                     }
                     .onFailure { Log.w(TAG, "Cannot prepare the clock glass", it) }
                     .getOrNull()
@@ -444,21 +486,7 @@ object ClockGlassWallpaper {
             open()?.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, options) }
                 ?: return null
         try {
-            // Center crop, as the wallpaper is shown.
-            val scale = maxOf(width.toFloat() / raw.width, height.toFloat() / raw.height)
-            val w = raw.width * scale
-            val h = raw.height * scale
-            return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                Canvas(it).apply {
-                    drawColor(Color.BLACK)
-                    drawBitmap(
-                        raw,
-                        null,
-                        RectF((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f),
-                        Paint(Paint.FILTER_BITMAP_FLAG),
-                    )
-                }
-            }
+            return centerCrop(raw, width, height)
         } finally {
             raw.recycle()
         }
@@ -580,3 +608,25 @@ private const val SHADER =
             return half4(clamp(color, 0.0, 1.0) * coverage, alpha);
         }
     """
+
+/** [source] cropped to fill [width] x [height] around its centre, as the wallpaper is shown. */
+private fun centerCrop(source: Bitmap, width: Int, height: Int): Bitmap {
+    val raw =
+        if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false)
+        else source
+    val scale = maxOf(width.toFloat() / raw.width, height.toFloat() / raw.height)
+    val w = raw.width * scale
+    val h = raw.height * scale
+    return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+        Canvas(it).apply {
+            drawColor(Color.BLACK)
+            drawBitmap(
+                raw,
+                null,
+                RectF((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f),
+                Paint(Paint.FILTER_BITMAP_FLAG),
+            )
+        }
+        if (raw !== source) raw.recycle()
+    }
+}

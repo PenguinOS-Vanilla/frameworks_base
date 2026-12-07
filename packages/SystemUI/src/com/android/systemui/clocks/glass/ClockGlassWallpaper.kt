@@ -37,6 +37,8 @@ object ClockGlassWallpaper {
     private val listeners = mutableSetOf<Runnable>()
     private var generation = 0
     private var manager: WallpaperManager? = null
+    // Media artwork drawn over the lock wallpaper: the lock screen glass is made from it instead.
+    private var artwork: Bitmap? = null
     /** The wallpaper & style gallery draws its live wallpapers here as a still picture. */
     private val galleryUri = Uri.parse("content://com.android.wallpaper.clockglass/wallpaper")
     private var galleryResolver: ContentResolver? = null
@@ -77,6 +79,14 @@ object ClockGlassWallpaper {
         listeners.remove(listener)
     }
 
+    /** Fills the lock screen glass with [bitmap] while media artwork covers the wallpaper. */
+    fun setArtwork(bitmap: Bitmap?) {
+        if (bitmap === artwork) return
+        artwork = bitmap
+        reset()
+        listeners.toList().forEach { it.run() }
+    }
+
     fun get(context: Context, user: Int, requestedBlurRadii: IntArray,
         which: Int = WallpaperManager.FLAG_LOCK): ClockGlass? {
         val metrics = context.resources.displayMetrics
@@ -91,13 +101,23 @@ object ClockGlassWallpaper {
         val blurRadii = (requestedBlurRadii +
             (cached?.material?.requestedBlurRadii() ?: intArrayOf())).distinct().toIntArray()
         val app = context.applicationContext ?: context
+        val art = artwork.takeIf { which != WallpaperManager.FLAG_SYSTEM }
         worker.execute {
             val result =
                 runCatching {
                         val userContext = app.createContextAsUser(UserHandle.of(user), 0)
-                        decode(userContext, key.width, key.height, key.display, key.which)?.let {
-                            ClockGlass.prepare(it, blurRadii, referenceWidth = key.width, referenceHeight = key.height)
-                        }
+                        val picture =
+                            art?.let { glassCropToFill(it, key.width, key.height) }
+                                ?: runCatching {
+                                        decode(userContext, key.width, key.height, key.display,
+                                            key.which)
+                                    }
+                                    .onFailure { Log.w("ClockGlass", "Cannot read wallpaper", it) }
+                                    .getOrNull()
+                                ?: glassFallbackPicture(userContext, key.width, key.height,
+                                    lock = key.which != WallpaperManager.FLAG_SYSTEM)
+                        ClockGlass.prepare(picture, blurRadii, referenceWidth = key.width,
+                            referenceHeight = key.height)
                     }
                     .onFailure { Log.w("ClockGlass", "Cannot prepare wallpaper fill", it) }
             main.post {
