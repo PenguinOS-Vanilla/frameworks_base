@@ -208,6 +208,28 @@ public class HysteresisLevels {
     /**
      * Return a float array where each i-th element equals {@code configArray[i]/divideFactor}.
      */
+    /**
+     * A copy with the brightening and darkening percentages scaled, darkening capped at
+     * {@code maxDarkeningPercent}, and the minimum changes replaced where not negative.
+     */
+    public HysteresisLevels tuned(float brighteningScale, float darkeningScale,
+            float minBrighteningThreshold, float minDarkeningThreshold,
+            float maxDarkeningPercent) {
+        float[] brightening = new float[mBrighteningThresholdsPercentages.length];
+        for (int i = 0; i < brightening.length; i++) {
+            brightening[i] = mBrighteningThresholdsPercentages[i] * 100f * brighteningScale;
+        }
+        float[] darkening = new float[mDarkeningThresholdsPercentages.length];
+        for (int i = 0; i < darkening.length; i++) {
+            darkening[i] = Math.min(mDarkeningThresholdsPercentages[i] * 100f * darkeningScale,
+                    maxDarkeningPercent);
+        }
+        return new HysteresisLevels(brightening, darkening, mBrighteningThresholdLevels.clone(),
+                mDarkeningThresholdLevels.clone(),
+                minDarkeningThreshold >= 0f ? minDarkeningThreshold : mMinDarkening,
+                minBrighteningThreshold >= 0f ? minBrighteningThreshold : mMinBrightening);
+    }
+
     private float[] setArrayFormat(float[] configArray, float divideFactor) {
         float[] levelArray = new float[configArray.length];
         for (int index = 0; levelArray.length > index; ++index) {

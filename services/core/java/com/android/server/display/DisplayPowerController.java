@@ -1018,6 +1018,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         mContext.getContentResolver().registerContentObserver(
                 Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_FOR_ALS),
                 /* notifyForDescendants= */ false, mSettingsObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(AutoBrightnessTuning.SETTING),
+                /* notifyForDescendants= */ false, mSettingsObserver, UserHandle.USER_ALL);
         handleBrightnessModeChange();
     }
 
@@ -1094,30 +1097,36 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         }
 
         if (defaultModeBrightnessMapper != null) {
+            // The user's own timing and thresholds, over the display configuration.
+            final AutoBrightnessTuning tuning =
+                    AutoBrightnessTuning.read(mContext.getContentResolver());
+            if (!tuning.isEmpty()) Slog.i(mTag, "Auto-brightness tuning " + tuning);
+
             // Ambient Lux - Active Mode Brightness Thresholds
             HysteresisLevels ambientBrightnessThresholds =
-                    mDisplayDeviceConfig.getAmbientBrightnessHysteresis();
+                    tuning.ambient(mDisplayDeviceConfig.getAmbientBrightnessHysteresis());
 
             // Display - Active Mode Brightness Thresholds
             HysteresisLevels screenBrightnessThresholds =
-                    mDisplayDeviceConfig.getScreenBrightnessHysteresis();
+                    tuning.screen(mDisplayDeviceConfig.getScreenBrightnessHysteresis());
 
             // Ambient Lux - Idle Screen Brightness Thresholds
             HysteresisLevels ambientBrightnessThresholdsIdle =
-                    mDisplayDeviceConfig.getAmbientBrightnessIdleHysteresis();
+                    tuning.ambient(mDisplayDeviceConfig.getAmbientBrightnessIdleHysteresis());
 
             // Display - Idle Screen Brightness Thresholds
             HysteresisLevels screenBrightnessThresholdsIdle =
-                    mDisplayDeviceConfig.getScreenBrightnessIdleHysteresis();
+                    tuning.screen(mDisplayDeviceConfig.getScreenBrightnessIdleHysteresis());
 
-            long brighteningLightDebounce = mDisplayDeviceConfig
-                    .getAutoBrightnessBrighteningLightDebounce();
-            long darkeningLightDebounce = mDisplayDeviceConfig
-                    .getAutoBrightnessDarkeningLightDebounce();
-            long brighteningLightDebounceIdle = mDisplayDeviceConfig
-                    .getAutoBrightnessBrighteningLightDebounceIdle();
-            long darkeningLightDebounceIdle = mDisplayDeviceConfig
-                    .getAutoBrightnessDarkeningLightDebounceIdle();
+            long brighteningLightDebounce = tuning.getLong(AutoBrightnessTuning.BRIGHTEN_DEBOUNCE,
+                    mDisplayDeviceConfig.getAutoBrightnessBrighteningLightDebounce());
+            long darkeningLightDebounce = tuning.getLong(AutoBrightnessTuning.DARKEN_DEBOUNCE,
+                    mDisplayDeviceConfig.getAutoBrightnessDarkeningLightDebounce());
+            long brighteningLightDebounceIdle = tuning.getLong(
+                    AutoBrightnessTuning.BRIGHTEN_DEBOUNCE,
+                    mDisplayDeviceConfig.getAutoBrightnessBrighteningLightDebounceIdle());
+            long darkeningLightDebounceIdle = tuning.getLong(AutoBrightnessTuning.DARKEN_DEBOUNCE,
+                    mDisplayDeviceConfig.getAutoBrightnessDarkeningLightDebounceIdle());
             boolean autoBrightnessResetAmbientLuxAfterWarmUp = context.getResources().getBoolean(
                     R.bool.config_autoBrightnessResetAmbientLuxAfterWarmUp);
 
@@ -1134,6 +1143,8 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                         + initialLightSensorRate + ") to be less than or equal to "
                         + "config_autoBrightnessLightSensorRate (" + lightSensorRate + ").");
             }
+            lightSensorRate = tuning.getInt(AutoBrightnessTuning.SENSOR_RATE, lightSensorRate);
+            initialLightSensorRate = Math.min(initialLightSensorRate, lightSensorRate);
 
 
             // BrightnessTracker should only use one light sensor, we want to use the light sensor
@@ -1151,8 +1162,12 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                     autoBrightnessResetAmbientLuxAfterWarmUp, ambientBrightnessThresholds,
                     screenBrightnessThresholds, ambientBrightnessThresholdsIdle,
                     screenBrightnessThresholdsIdle, mContext, mBrightnessRangeController,
-                    mBrightnessClamperController, mDisplayDeviceConfig.getAmbientHorizonShort(),
-                    mDisplayDeviceConfig.getAmbientHorizonLong(), userLux, userNits, mFlags);
+                    mBrightnessClamperController,
+                    tuning.getInt(AutoBrightnessTuning.HORIZON_SHORT,
+                            mDisplayDeviceConfig.getAmbientHorizonShort()),
+                    tuning.getInt(AutoBrightnessTuning.HORIZON_LONG,
+                            mDisplayDeviceConfig.getAmbientHorizonLong()),
+                    userLux, userNits, mFlags);
             mDisplayBrightnessController.setUpAutoBrightness(
                     mAutomaticBrightnessController, mSensorManager, mDisplayDeviceConfig, mHandler,
                     defaultModeBrightnessMapper, mIsEnabled, mLeadDisplayId);
@@ -1180,6 +1195,25 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                 mDisplayDeviceConfig.getBrightnessRampDecreaseMaxIdleMillis();
         mBrightnessRampIncreaseMaxTimeIdleMillis =
                 mDisplayDeviceConfig.getBrightnessRampIncreaseMaxIdleMillis();
+
+        final AutoBrightnessTuning tuning =
+                AutoBrightnessTuning.read(mContext.getContentResolver());
+        mBrightnessRampRateSlowIncrease = tuning.getFloat(AutoBrightnessTuning.RAMP_INCREASE,
+                mBrightnessRampRateSlowIncrease);
+        mBrightnessRampRateSlowIncreaseIdle = tuning.getFloat(
+                AutoBrightnessTuning.RAMP_INCREASE, mBrightnessRampRateSlowIncreaseIdle);
+        mBrightnessRampRateSlowDecrease = tuning.getFloat(AutoBrightnessTuning.RAMP_DECREASE,
+                mBrightnessRampRateSlowDecrease);
+        mBrightnessRampRateSlowDecreaseIdle = tuning.getFloat(
+                AutoBrightnessTuning.RAMP_DECREASE, mBrightnessRampRateSlowDecreaseIdle);
+        mBrightnessRampIncreaseMaxTimeMillis = tuning.getLong(
+                AutoBrightnessTuning.RAMP_INCREASE_MAX, mBrightnessRampIncreaseMaxTimeMillis);
+        mBrightnessRampIncreaseMaxTimeIdleMillis = tuning.getLong(
+                AutoBrightnessTuning.RAMP_INCREASE_MAX, mBrightnessRampIncreaseMaxTimeIdleMillis);
+        mBrightnessRampDecreaseMaxTimeMillis = tuning.getLong(
+                AutoBrightnessTuning.RAMP_DECREASE_MAX, mBrightnessRampDecreaseMaxTimeMillis);
+        mBrightnessRampDecreaseMaxTimeIdleMillis = tuning.getLong(
+                AutoBrightnessTuning.RAMP_DECREASE_MAX, mBrightnessRampDecreaseMaxTimeIdleMillis);
     }
 
     private void loadNitsRange(Resources resources) {
@@ -3013,6 +3047,16 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                 Slog.i(mTag, "Setting up auto-brightness for preset "
                         + autoBrightnessPresetToString(preset));
                 setUpAutoBrightness(mContext, mHandler);
+                sendUpdatePowerState();
+            } else if (uri.equals(Settings.Secure.getUriFor(AutoBrightnessTuning.SETTING))) {
+                Slog.i(mTag, "Auto-brightness tuning changed");
+                loadBrightnessRampRates();
+                final AutomaticBrightnessController previous = mAutomaticBrightnessController;
+                setUpAutoBrightness(mContext, mHandler);
+                if (previous != null && previous != mAutomaticBrightnessController) {
+                    // Its light sensor listener would otherwise stay registered.
+                    previous.stop();
+                }
                 sendUpdatePowerState();
             } else if (uri.equals(
                     Settings.Global.getUriFor(Settings.Global.Wearable.BEDTIME_MODE))) {
