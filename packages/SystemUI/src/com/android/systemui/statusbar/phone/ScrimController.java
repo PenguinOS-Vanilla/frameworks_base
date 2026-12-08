@@ -69,6 +69,7 @@ import com.android.systemui.dock.DockManager;
 import com.android.systemui.keyguard.KeyguardUnlockAnimationController;
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor;
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor;
+import com.android.systemui.keyguard.shared.model.DozeStateModel;
 import com.android.systemui.keyguard.shared.model.Edge;
 import com.android.systemui.keyguard.shared.model.ScrimAlpha;
 import com.android.systemui.keyguard.shared.model.TransitionState;
@@ -586,6 +587,14 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         // LOCKSCREEN->DREAMING
         collectFlow(behindScrim, mLockscreenToDreamingTransitionViewModel.getScrimAlpha(),
                 mDreamBehindScrimAlphaConsumer, mMainDispatcher);
+
+        collectFlow(behindScrim, mKeyguardInteractor.getDozeTransitionModel(), model -> {
+            DozeStateModel to = model.getTo();
+            if (to != DozeStateModel.DOZE_REQUEST_PULSE
+                    && to != DozeStateModel.DOZE_PULSING_WITHOUT_UI) {
+                setHidePulseUi(false);
+            }
+        }, mMainDispatcher);
 
         // LOCKSCREEN<->GLANCEABLE_HUB
         collectFlow(
@@ -1367,6 +1376,19 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 }
                 updateScrims();
             }
+        }
+    }
+
+    /** Keeps the front scrim black while pulsing for a fingerprint press from screen off. */
+    public void setHidePulseUi(boolean hide) {
+        if (ScrimState.PULSING.mHidePulseUi == hide) {
+            return;
+        }
+        ScrimState.PULSING.setHidePulseUi(hide);
+        if (mState == ScrimState.PULSING) {
+            mState.prepare(mState);
+            mInFrontAlpha = mState.getFrontAlpha();
+            updateScrims();
         }
     }
 

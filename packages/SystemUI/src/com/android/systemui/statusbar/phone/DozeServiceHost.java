@@ -332,6 +332,9 @@ public final class DozeServiceHost implements DozeHost {
         if (mScrimController != null && reason == DozeLog.PULSE_REASON_SENSOR_WAKE_REACH) {
             mScrimController.setWakeLockScreenSensorActive(true);
         }
+        if (mScrimController != null && reason == DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS) {
+            mScrimController.setHidePulseUi(true);
+        }
 
         boolean passiveAuthInterrupt = reason == DozeLog.PULSE_REASON_SENSOR_WAKE_REACH
                         && mWakeLockScreenPerformsAuth;

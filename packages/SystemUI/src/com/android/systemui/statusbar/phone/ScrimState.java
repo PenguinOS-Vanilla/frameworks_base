@@ -296,7 +296,8 @@ public enum ScrimState {
     PULSING {
         @Override
         public void prepare(ScrimState previousState) {
-            mFrontAlpha = mAodFrontScrimAlpha;
+            // A fingerprint press from screen off stays black until it unlocks or fails.
+            mFrontAlpha = mHidePulseUi ? 1f : mAodFrontScrimAlpha;
             mBehindTint = mBackgroundColor;
             mFrontTint = mBackgroundColor;
             mBlankScreen = mDisplayRequiresBlanking;
@@ -529,6 +530,7 @@ public enum ScrimState {
     boolean mDisplayRequiresBlanking;
     boolean mOccludeAnimationPlaying;
     boolean mWakeLockScreenSensorActive;
+    boolean mHidePulseUi;
     boolean mKeyguardFadingAway;
     long mKeyguardFadingAwayDuration;
     boolean mClipQsScrim;
@@ -639,6 +641,10 @@ public enum ScrimState {
 
     public void setWakeLockScreenSensorActive(boolean active) {
         mWakeLockScreenSensorActive = active;
+    }
+
+    public void setHidePulseUi(boolean hide) {
+        mHidePulseUi = hide;
     }
 
     public void setKeyguardFadingAway(boolean fadingAway, long duration) {
