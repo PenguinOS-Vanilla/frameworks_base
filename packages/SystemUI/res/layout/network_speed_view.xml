@@ -1,41 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Two lines as in OxygenOS: the number above the unit, centred in a box at least OxygenOS'
+     width; a wider system font widens it instead of cutting the number off. -->
 <com.android.systemui.statusbar.policy.networkspeed.NetworkSpeedView
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/network_speed"
     android:layout_width="wrap_content"
     android:layout_height="match_parent"
     android:layout_gravity="center_vertical"
-    android:minWidth="@dimen/network_speed_view_width"
-    android:paddingEnd="@dimen/network_speed_view_padding_end">
+    android:paddingStart="@dimen/network_speed_view_padding"
+    android:paddingEnd="@dimen/network_speed_view_padding">
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/network_speed_text"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="end|center_vertical"
-        android:gravity="end|center_vertical"
-        android:orientation="vertical">
+        android:minWidth="@dimen/network_speed_view_width"
+        android:layout_height="match_parent"
+        android:layout_gravity="center">
 
         <TextView
             android:id="@+id/number"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="@dimen/network_speed_number_margin_bottom"
             android:textAppearance="@style/TextAppearance.StatusBar.Default"
             android:textSize="@dimen/network_speed_text_size"
-            android:gravity="end|center_vertical"
-            android:singleLine="true"
+            android:textStyle="bold"
+            android:gravity="center"
+            android:maxLines="1"
             android:includeFontPadding="false"
             android:importantForAccessibility="no" />
 
         <TextView
             android:id="@+id/unit"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="@dimen/network_speed_unit_margin_top"
             android:textAppearance="@style/TextAppearance.StatusBar.Default"
             android:textSize="@dimen/network_speed_unit_text_size"
-            android:gravity="end|center_vertical"
-            android:singleLine="true"
+            android:textStyle="bold"
+            android:gravity="center"
+            android:maxLines="1"
             android:includeFontPadding="false"
             android:importantForAccessibility="no" />
-    </LinearLayout>
+    </FrameLayout>
 </com.android.systemui.statusbar.policy.networkspeed.NetworkSpeedView>

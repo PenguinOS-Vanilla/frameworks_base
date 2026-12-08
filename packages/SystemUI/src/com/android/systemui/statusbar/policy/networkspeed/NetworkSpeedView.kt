@@ -18,20 +18,26 @@ package com.android.systemui.statusbar.policy.networkspeed
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
 import android.util.AttributeSet
 import android.util.Log
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.StatusBarIconView
 import com.android.systemui.statusbar.StatusIconDisplayable
 import com.android.systemui.statusbar.policy.NetworkSpeedController
+import java.math.RoundingMode
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
 class NetworkSpeedView @JvmOverloads constructor(
     context: Context,
@@ -41,9 +47,6 @@ class NetworkSpeedView @JvmOverloads constructor(
     companion object {
         private const val TAG = "NetworkSpeedView"
 
-        private const val KB = 1024L
-        private const val MB = KB * 1024
-        private const val GB = MB * 1024
 
         fun fromContext(context: Context, slot: String, blocked: Boolean): NetworkSpeedView {
             val view = LayoutInflater.from(context)
@@ -57,7 +60,7 @@ class NetworkSpeedView @JvmOverloads constructor(
     private var isBlocked: Boolean = false
     private var speedNumber: TextView? = null
     private var speedUnit: TextView? = null
-    private lateinit var speedText: LinearLayout
+    private lateinit var speedText: FrameLayout
     private lateinit var dotView: StatusBarIconView
     private var slot: String = NetworkSpeedController.SLOT_NETWORK_SPEED
     private var speed: Long = 0L
@@ -75,6 +78,7 @@ class NetworkSpeedView @JvmOverloads constructor(
         speedNumber = findViewById(R.id.number)
         speedUnit = findViewById(R.id.unit)
         speedText = findViewById(R.id.network_speed_text)
+        applySystemFont()
         initDotView()
     }
 
@@ -90,103 +94,52 @@ class NetworkSpeedView @JvmOverloads constructor(
         addView(dotView, layoutParams)
     }
 
-    private fun updateNetworkSpeed(parts: List<String>) {
-        if (parts.size < 2) return
-        speedNumber?.text = parts[0]
-        speedUnit?.text = parts[1]
-        contentDescription = parts.joinToString(" ")
-    }
-
     private fun speedChanged(newSpeed: Long) {
         if (newSpeed < 0) return
 
         speed = newSpeed
-        val formatted = formatSpeed(speed)
-        updateNetworkSpeed(formatted.split(":"))
+        val (number, unit) = formatSpeed(speed)
+        if (state?.singleLine == true) {
+            // One line: the unit follows the number, a size smaller.
+            val text = SpannableString("$number $unit")
+            text.setSpan(
+                AbsoluteSizeSpan(resources.getDimensionPixelSize(
+                    R.dimen.network_speed_single_line_unit_text_size)),
+                number.length, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            speedNumber?.text = text
+        } else {
+            speedNumber?.text = number
+            speedUnit?.text = unit
+        }
+        contentDescription = "$number $unit"
     }
 
-    private fun formatSpeed(speed: Long): String {
-        val divisor: Long
-        val unit: String
-        val decimals: Int
-
-        when {
-            speed < 1024 -> {
-                divisor = KB
-                unit = "KB"
-                decimals = 2
-            }
-            speed < 10240 -> {
-                divisor = KB
-                unit = "KB"
-                decimals = 2
-            }
-            speed < 102400 -> {
-                divisor = KB
-                unit = "KB"
-                decimals = 1
-            }
-            speed < 1024000 -> {
-                divisor = KB
-                unit = "KB"
-                decimals = 0
-            }
-            speed < 10485760 -> {
-                divisor = MB
-                unit = "MB"
-                decimals = 2
-            }
-            speed < 104857600 -> {
-                divisor = MB
-                unit = "MB"
-                decimals = 1
-            }
-            speed < 1048576000 -> {
-                divisor = MB
-                unit = "MB"
-                decimals = 0
-            }
-            speed < 10737418240L -> {
-                divisor = GB
-                unit = "GB"
-                decimals = 2
-            }
-            speed < 107374182400L -> {
-                divisor = GB
-                unit = "GB"
-                decimals = 1
-            }
-            else -> {
-                divisor = GB
-                unit = "GB"
-                decimals = 0
-            }
+    /**
+     * Formats as OxygenOS does: below 1 KB/s still in KB/s, three significant digits
+     * (0.00, 1.23, 12.3, 123) and an upper-case unit.
+     */
+    private fun formatSpeed(bytes: Long): Pair<String, String> {
+        val units = arrayOf("KB/S", "MB/S", "GB/S")
+        var value = bytes / 1024.0
+        var unit = 0
+        while (unit < units.lastIndex && value >= 999.995) {
+            value /= 1024.0
+            unit++
         }
-
-        val value = divToFractionDigits(speed, divisor, decimals)
-        return "$value:$unit/s"
+        val format = DecimalFormat("##0.00", DecimalFormatSymbols(Locale.ROOT))
+        format.roundingMode = RoundingMode.HALF_UP
+        val digits = format.format(value)
+        val number = digits.substring(0, minOf(digits.length, if (value >= 100.0) 3 else 4))
+        return number to units[unit]
     }
 
-    private fun divToFractionDigits(number: Long, divisor: Long, maxNum: Int): String {
-        if (divisor == 0L) {
-            Log.e(TAG, "Cannot divide by zero")
-            return "Error"
-        }
-
-        val whole = number / divisor
-        var remainder = number % divisor
-        val builder = StringBuilder().append(whole)
-
-        if (maxNum > 0) {
-            builder.append(".")
-            repeat(maxNum) {
-                remainder *= 10
-                builder.append(remainder / divisor)
-                remainder %= divisor
-            }
-        }
-
-        return builder.toString()
+    /** Uses the font chosen in the system font setting, in bold like OxygenOS. */
+    private fun applySystemFont() {
+        val family = resources.getString(com.android.internal.R.string.config_headlineFontFamily)
+            .ifEmpty { "sans-serif" }
+        val typeface = Typeface.create(Typeface.create(family, Typeface.NORMAL), 700, false)
+        speedNumber?.typeface = typeface
+        speedUnit?.typeface = typeface
     }
 
     fun setSlot(slot: String) {
@@ -202,7 +155,7 @@ class NetworkSpeedView @JvmOverloads constructor(
         when (state) {
             0 -> {
                 speedNumber?.visibility = View.VISIBLE
-                speedUnit?.visibility = View.VISIBLE
+                speedUnit?.visibility = if (this.state?.singleLine == true) View.GONE else View.VISIBLE
                 dotView.visibility = View.GONE
             }
             1 -> {
@@ -285,10 +238,11 @@ class NetworkSpeedView @JvmOverloads constructor(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        minimumWidth = resources.getDimensionPixelSize(R.dimen.network_speed_view_width)
-        setPaddingRelative(paddingStart, paddingTop,
-            resources.getDimensionPixelSize(R.dimen.network_speed_view_padding_end), paddingBottom)
+        val padding = resources.getDimensionPixelSize(R.dimen.network_speed_view_padding)
+        setPaddingRelative(padding, paddingTop, padding, paddingBottom)
+        applySystemFont()
         updateTextLayout(state?.singleLine ?: false)
+        if (state?.isVisible() == true) speedChanged(speed)
         val size = resources.getDimensionPixelSize(R.dimen.status_bar_icon_size)
         dotView.layoutParams = dotView.layoutParams.apply {
             width = size
@@ -297,28 +251,21 @@ class NetworkSpeedView @JvmOverloads constructor(
     }
 
     private fun updateTextLayout(singleLine: Boolean) {
-        val textGravity = if (singleLine) Gravity.CENTER else Gravity.END or Gravity.CENTER_VERTICAL
-        speedText.orientation = if (singleLine) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        speedText.gravity = textGravity
-        (speedText.layoutParams as LayoutParams).let { params ->
-            if (params.gravity != textGravity) {
-                params.gravity = textGravity
-                speedText.layoutParams = params
+        speedText.minimumWidth =
+            if (singleLine) 0 else resources.getDimensionPixelSize(R.dimen.network_speed_view_width)
+        speedNumber?.let { number ->
+            number.layoutParams = (number.layoutParams as LayoutParams).apply {
+                bottomMargin = if (singleLine) 0
+                    else resources.getDimensionPixelSize(R.dimen.network_speed_number_margin_bottom)
             }
+            number.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(
+                if (singleLine) R.dimen.network_speed_single_line_text_size
+                else R.dimen.network_speed_text_size))
         }
-        speedNumber?.gravity = textGravity
-        speedUnit?.gravity = textGravity
-        speedNumber?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(
-            if (singleLine) R.dimen.network_speed_single_line_text_size
-            else R.dimen.network_speed_text_size))
-        speedUnit?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(
-            if (singleLine) R.dimen.network_speed_single_line_unit_text_size
-            else R.dimen.network_speed_unit_text_size))
-        speedUnit?.let { unit ->
-            val params = unit.layoutParams as LinearLayout.LayoutParams
-            params.marginStart = if (singleLine) resources.getDimensionPixelSize(
-                R.dimen.network_speed_single_line_spacing) else 0
-            unit.layoutParams = params
+        speedUnit?.visibility = when {
+            singleLine -> View.GONE
+            visibleState == 0 -> View.VISIBLE
+            else -> View.INVISIBLE
         }
     }
 
