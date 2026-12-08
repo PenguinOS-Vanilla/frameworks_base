@@ -893,6 +893,7 @@ public class WindowManagerService extends IWindowManager.Stub
                 Settings.Secure.getUriFor(LIQUID_GLASS_STYLE_SETTING);
         private final Uri mLiquidGlassRefractionUri =
                 Settings.Secure.getUriFor(LIQUID_GLASS_REFRACTION_SETTING);
+        private final Uri[] mLiquidGlassLookUris = liquidGlassLookUris();
         private final Uri mMirrorBuiltInDisplayUri =
                 Settings.Secure.getUriFor(Settings.Secure.MIRROR_BUILT_IN_DISPLAY);
         private final Uri mDevelopmentOverrideDesktopExperienceUri = Settings.Global.getUriFor(
@@ -948,6 +949,9 @@ public class WindowManagerService extends IWindowManager.Stub
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(mLiquidGlassRefractionUri, false, this,
                     UserHandle.USER_ALL);
+            for (Uri lookUri : mLiquidGlassLookUris) {
+                resolver.registerContentObserver(lookUri, false, this, UserHandle.USER_ALL);
+            }
         }
 
         @Override
@@ -962,7 +966,8 @@ public class WindowManagerService extends IWindowManager.Stub
             }
 
             if (mLiquidGlassUri.equals(uri) || mLiquidGlassStyleUri.equals(uri)
-                    || mLiquidGlassRefractionUri.equals(uri)) {
+                    || mLiquidGlassRefractionUri.equals(uri)
+                    || java.util.Arrays.asList(mLiquidGlassLookUris).contains(uri)) {
                 syncLiquidGlass(mContext.getContentResolver());
                 return;
             }
@@ -7977,7 +7982,29 @@ public class WindowManagerService extends IWindowManager.Stub
             "persist.sys.penguin.liquid_glass_refraction";
     private static final int LIQUID_GLASS_REFRACTION_DEFAULT = 60;
 
+    // Penguin Laboratory's appearance sliders, in percent: name, default, min, max. Each
+    // penguin_liquid_glass_<name> setting goes to persist.sys.penguin.liquid_glass_<name>.
+    private static final String[] LIQUID_GLASS_LOOK_NAMES = {"blur", "tint", "highlight"};
+    private static final int[][] LIQUID_GLASS_LOOK_RANGES = {
+            {100, 0, 200}, {0, -100, 100}, {100, 0, 200}};
+
+    private static Uri[] liquidGlassLookUris() {
+        final Uri[] uris = new Uri[LIQUID_GLASS_LOOK_NAMES.length];
+        for (int i = 0; i < uris.length; i++) {
+            uris[i] = Settings.Secure.getUriFor("penguin_liquid_glass_" + LIQUID_GLASS_LOOK_NAMES[i]);
+        }
+        return uris;
+    }
+
     private static void syncLiquidGlass(ContentResolver resolver) {
+        for (int i = 0; i < LIQUID_GLASS_LOOK_NAMES.length; i++) {
+            final int[] range = LIQUID_GLASS_LOOK_RANGES[i];
+            final int value = Settings.Secure.getIntForUser(resolver,
+                    "penguin_liquid_glass_" + LIQUID_GLASS_LOOK_NAMES[i], range[0],
+                    UserHandle.USER_CURRENT);
+            SystemProperties.set("persist.sys.penguin.liquid_glass_" + LIQUID_GLASS_LOOK_NAMES[i],
+                    Integer.toString(Math.max(range[1], Math.min(range[2], value))));
+        }
         final boolean on = Settings.Secure.getIntForUser(resolver, LIQUID_GLASS_SETTING, 0,
                 UserHandle.USER_CURRENT) != 0;
         SystemProperties.set(LIQUID_GLASS_PROPERTY, on ? "1" : "0");
