@@ -1215,9 +1215,9 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             return;
         }
         cancelAodSendFingerUpAction();
-        if (mOverlay != null && mOverlay.getTouchOverlay() != null) {
-            onFingerUp(mOverlay.getRequestId(), mOverlay.getTouchOverlay());
-        }
+        // Send finger up even without a touch overlay, or the HAL keeps the finger down.
+        final long requestId = mOverlay != null ? mOverlay.getRequestId() : -1;
+        onFingerUp(requestId, mOverlay != null ? mOverlay.getTouchOverlay() : null);
     }
 
     /**
@@ -1337,7 +1337,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         showUdfpsAnimation();
     }
 
-    private void onFingerUp(long requestId, @NonNull View view) {
+    private void onFingerUp(long requestId, @Nullable View view) {
         onFingerUp(
                 requestId,
                 view,
