@@ -138,16 +138,23 @@ constructor(
             }
         }
 
-    /** The themed app icon of the notification rows, when themed app icons are on. */
+    /**
+     * The app icon of the notification rows, when themed app icons or the ColorOS icon style are
+     * on; otherwise the status bar draws the launcher icon in the system shape.
+     */
     private fun themedAppIcon(entry: NotificationEntry): Drawable? {
+        val resolver = shadeContext.contentResolver
         val themed =
+            Settings.System.getIntForUser(resolver, THEMED_APP_ICONS, 0, UserHandle.USER_CURRENT) ==
+                1
+        val cosStyle =
             Settings.System.getIntForUser(
-                shadeContext.contentResolver,
-                THEMED_APP_ICONS,
+                resolver,
+                "notification_app_icon_style",
                 0,
                 UserHandle.USER_CURRENT,
             ) == 1
-        if (!themed) return null
+        if (!themed && !cosStyle) return null
         return try {
             appIconProvider
                 .getOrFetchAppIcon(entry.sbn.packageName, entry.sbn.user, "statusbar")
