@@ -34,7 +34,8 @@ public final class LiquidTabBars {
 
     public static final String SETTING_ENABLED = "penguin_glass_tab_bars";
     public static final String SETTING_EXCLUDED = "penguin_glass_tab_bars_excluded";
-    public static final String SETTING_FLOAT = "penguin_glass_tab_bars_float";
+    /** Apps whose content stays above the bar; every other app's runs under it. */
+    public static final String SETTING_INLINE = "penguin_glass_tab_bars_inline";
 
     private static final String[] BAR_CLASSES = {
             "BottomNavigationView", "NavigationBarView", "PivotBar", "BottomNavigation",
@@ -78,7 +79,7 @@ public final class LiquidTabBars {
             }
             String pkg = context.getPackageName();
             if (listed(context, SETTING_EXCLUDED, pkg)) return null;
-            return new LiquidTabBars(context, listed(context, SETTING_FLOAT, pkg));
+            return new LiquidTabBars(context, !listed(context, SETTING_INLINE, pkg));
         } catch (RuntimeException e) {
             return null;
         }

@@ -50,6 +50,7 @@ final class ComposeTabBar {
             + "}\n";
 
     final View mView;
+    private final GlassStyle mStyle;
     private final int mBarId;
     private final float mDensity;
     private final Mask mMask = new Mask();
@@ -68,6 +69,7 @@ final class ComposeTabBar {
         mBarId = barId;
         mTabIds = tabIds;
         mDensity = view.getResources().getDisplayMetrics().density;
+        mStyle = GlassStyle.read(view.getContext());
         mBar.set(bar);
         mHost = view.getParent() instanceof ViewGroup g ? g : null;
         if (mHost != null) {
@@ -357,9 +359,9 @@ final class ComposeTabBar {
             if (key != mGlassKey) {
                 mGlassKey = key;
                 mGlass.setShape(0f, 0f, w, h, h / 2f)
-                        .setLens(dp(24f), dp(24f), 0f)
-                        .setLook(dp(20f), 1.5f, dark ? 0.35f : 0.5f,
-                                dark ? LiquidGlass.TINT_DARK : LiquidGlass.TINT_LIGHT);
+                        .setLens(mStyle.lensDepth(mDensity), mStyle.lensDepth(mDensity), 0f)
+                        .setLook(mStyle.blurRadius(mDensity), 1.2f, mStyle.rim(dark),
+                                mStyle.wash(dark));
                 mGlassNode.setBackdropRenderEffect(mGlass.build());
             }
             mGlassNode.setPosition(left, top, left + w, top + h);
@@ -417,13 +419,14 @@ final class ComposeTabBar {
             float cx = mCapsule.left + inner + (v + 0.5f) * tab;
             mPill.set(cx - w / 2f, mCapsule.centerY() - h / 2f, cx + w / 2f,
                     mCapsule.centerY() + h / 2f);
-            float press = mMotion.press();
-            int alpha = Math.round(255 * (0.10f + 0.06f * press));
-            mPillPaint.setColor((alpha << 24) | (dark ? 0xFFFFFF : 0x000000));
-            canvas.drawRoundRect(mPill, h / 2f, h / 2f, mPillPaint);
+            mStyle.drawNavigator(canvas, mPill, mMotion.press(), dark, mDensity);
         }
 
         private void drawRim(Canvas canvas, float r, boolean dark) {
+            if (mFloat) {
+                mStyle.drawRim(canvas, mCapsule, dark, mDensity);
+                return;
+            }
             float width = dp(1f);
             mRim.setStrokeWidth(width);
             if (mRimTop != mCapsule.top || mRimDark != dark) {

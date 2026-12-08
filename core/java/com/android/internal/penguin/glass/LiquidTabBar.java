@@ -19,6 +19,7 @@ import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
 import android.widget.Checkable;
@@ -32,19 +33,19 @@ import com.android.internal.dynamicanimation.animation.SpringForce;
 final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
         View.OnLayoutChangeListener {
 
-    private static final float SIDE_MARGIN_DP = 20f;
+    private static final float SIDE_MARGIN_DP = 16f;
     private static final float INNER_PADDING_DP = 4f;
     private static final float HEIGHT_DP = 64f;
     private static final float BLUR_DP = 20f;
     private static final float LENS_DP = 24f;
     private static final float PRESSED_SCALE = 78f / 56f;
 
-    private static final int ACCENT_LIGHT = 0xFF0088FF;
-    private static final int ACCENT_DARK = 0xFF0091FF;
-    private static final int LABEL_LIGHT = 0xFF1C1C1E;
-    private static final int LABEL_DARK = 0xFFF2F2F7;
-
     final ViewGroup mBar;
+    private final GlassStyle mStyle;
+    // Containers that only frame the bar; their backgrounds would leave its old square behind.
+    private final java.util.ArrayList<ViewGroup> mWrappers = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Drawable> mWrapperBackgrounds = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Float> mWrapperElevations = new java.util.ArrayList<>();
     private final float mDensity;
     private final LiquidGlass mGlass = new LiquidGlass();
     private final Pill mPill = new Pill();
@@ -78,6 +79,7 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
     LiquidTabBar(ViewGroup bar) {
         mBar = bar;
         mDensity = bar.getResources().getDisplayMetrics().density;
+        mStyle = GlassStyle.read(bar.getContext());
         mOriginalBackground = bar.getBackground();
         mOriginalElevation = bar.getElevation();
         mOriginalOutline = bar.getOutlineProvider();
@@ -94,7 +96,33 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
         bar.addOnLayoutChangeListener(this);
         bar.getViewTreeObserver().addOnPreDrawListener(this);
         restyleMaterialItems();
+        clearWrappers();
         relayout();
+    }
+
+    private void clearWrappers() {
+        ViewParent p = mBar.getParent();
+        while (p instanceof ViewGroup parent && mWrappers.size() < 3
+                && parent.getParent() instanceof ViewGroup
+                && parent.getHeight() > 0
+                && parent.getHeight() <= mBar.getHeight() + dp(24f)) {
+            mWrappers.add(parent);
+            mWrapperBackgrounds.add(parent.getBackground());
+            mWrapperElevations.add(parent.getElevation());
+            parent.setBackground(null);
+            parent.setElevation(0f);
+            p = parent.getParent();
+        }
+    }
+
+    private void restoreWrappers() {
+        for (int i = 0; i < mWrappers.size(); i++) {
+            mWrappers.get(i).setBackground(mWrapperBackgrounds.get(i));
+            mWrappers.get(i).setElevation(mWrapperElevations.get(i));
+        }
+        mWrappers.clear();
+        mWrapperBackgrounds.clear();
+        mWrapperElevations.clear();
     }
 
     void remove() {
@@ -109,6 +137,7 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
         LiquidGlass.removeFrom(mBar);
         setAddedPadding(0);
         restoreItemsInset();
+        restoreWrappers();
         mBar.setBackground(mOriginalBackground);
         mBar.setElevation(mOriginalElevation);
         mBar.setOutlineProvider(mOriginalOutline);
@@ -150,9 +179,9 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
             mLastGlassKey = key;
             mGlass.setShape(mCapsule.left, mCapsule.top, mCapsule.right, mCapsule.bottom,
                             height / 2f)
-                    .setLens(dp(LENS_DP), dp(LENS_DP), 0f)
-                    .setLook(dp(BLUR_DP), 1.5f, mDark ? 0.35f : 0.5f,
-                            mDark ? LiquidGlass.TINT_DARK : LiquidGlass.TINT_LIGHT)
+                    .setLens(mStyle.lensDepth(mDensity), mStyle.lensDepth(mDensity), 0f)
+                    .setLook(mStyle.blurRadius(mDensity), 1.2f, mStyle.rim(mDark),
+                            mStyle.wash(mDark))
                     .applyTo(mBar);
         }
         mItems = findItems(mBar);
@@ -206,8 +235,8 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private void recolorTabs() {
-        int accent = isDark() ? ACCENT_DARK : ACCENT_LIGHT;
-        int label = isDark() ? LABEL_DARK : LABEL_LIGHT;
+        int accent = mStyle.accent(isDark());
+        int label = mStyle.label(isDark());
         for (int i = 0; i < mTabParts.size(); i++) {
             View[] parts = mTabParts.get(i);
             int color = i == mSelected ? accent : label;
@@ -414,14 +443,7 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private void onMotion() {
-        float press = mMotion.press();
-        float w = Math.max(mBar.getWidth(), 1);
-        float barScale = 1f + dp(16f) / w * press;
-        mBar.setScaleX(barScale);
-        mBar.setScaleY(barScale);
-        float fraction = Math.max(-1f, Math.min(1f, mOffset.getValue() / w));
-        float eased = 1f - (1f - Math.abs(fraction)) * (1f - Math.abs(fraction));
-        mBar.setTranslationX(dp(4f) * Math.signum(fraction) * eased);
+        // As the Lab's bar: only the navigator moves; the capsule stays put.
         mPill.invalidateSelf();
         mLens.invalidateSelf();
     }
@@ -440,8 +462,8 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private void restyleMaterialItems() {
-        int accent = isDark() ? ACCENT_DARK : ACCENT_LIGHT;
-        int label = isDark() ? LABEL_DARK : LABEL_LIGHT;
+        int accent = mStyle.accent(isDark());
+        int label = mStyle.label(isDark());
         ColorStateList colors = new ColorStateList(
                 new int[][] {{android.R.attr.state_checked}, {android.R.attr.state_selected}, {}},
                 new int[] {accent, accent, label});
@@ -521,19 +543,7 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
             drawShadow(canvas);
 
             if (!pillRect(mRect)) return;
-            float press = mMotion.press();
-            float h = mRect.height();
-            int base = mDark ? 0xFFFFFF : 0x000000;
-            int alpha = Math.round(255 * 0.10f * (1f - press));
-            if (alpha > 0) {
-                mPaint.setColor((alpha << 24) | base);
-                canvas.drawRoundRect(mRect, h / 2f, h / 2f, mPaint);
-            }
-            int shade = Math.round(255 * 0.03f * press);
-            if (shade > 0) {
-                mPaint.setColor(shade << 24);
-                canvas.drawRoundRect(mRect, h / 2f, h / 2f, mPaint);
-            }
+            mStyle.drawNavigator(canvas, mRect, mMotion.press(), mDark, mDensity);
         }
 
         @Override
@@ -556,6 +566,7 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
 
         @Override
         public void draw(Canvas canvas) {
+            if (!mCapsule.isEmpty()) mStyle.drawRim(canvas, mCapsule, mDark, mDensity);
             float press = mMotion.press();
             if (press < 0.01f || !canvas.isHardwareAccelerated() || !pillRect(mRect)) return;
             int w = Math.max(1, Math.round(mRect.width()));
