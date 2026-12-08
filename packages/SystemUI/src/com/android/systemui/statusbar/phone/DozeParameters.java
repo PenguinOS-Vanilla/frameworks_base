@@ -459,6 +459,7 @@ public class DozeParameters implements
                 && pulseReason != DozeLog.PULSE_REASON_NOTIFICATION
                 && pulseReason != DozeLog.REASON_SENSOR_TAP
                 && pulseReason != DozeLog.REASON_SENSOR_PICKUP
+                && pulseReason != DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS
                 && pulseReason != DozeLog.PULSE_REASON_FINGERPRINT_ACTIVATED;
     }
 
