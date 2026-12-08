@@ -120,6 +120,41 @@ object LiquidGlass {
                     }
             }
 
+    private var plainDualToneState: State<Boolean>? = null
+
+    /**
+     * The standard dual-tone shade, used when the shade has no Liquid Glass: Settings.System
+     * qs_dual_tone, set from Penguin Laboratory or the Monet settings. On by default.
+     */
+    fun plainDualTone(context: Context): State<Boolean> =
+        plainDualToneState
+            ?: synchronized(this) {
+                plainDualToneState
+                    ?: run {
+                        val resolver = context.applicationContext.contentResolver
+                        val read = {
+                            Settings.System.getIntForUser(
+                                resolver,
+                                Settings.System.QS_DUAL_TONE,
+                                1,
+                                UserHandle.USER_CURRENT,
+                            ) == 1
+                        }
+                        val value = mutableStateOf(read())
+                        resolver.registerContentObserver(
+                            Settings.System.getUriFor(Settings.System.QS_DUAL_TONE),
+                            false,
+                            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                                override fun onChange(selfChange: Boolean) {
+                                    value.value = read()
+                                }
+                            },
+                            UserHandle.USER_ALL,
+                        )
+                        value.also { plainDualToneState = it }
+                    }
+            }
+
     fun cosStyle(context: Context): State<Boolean> =
         cosState
             ?: synchronized(this) {
@@ -1044,6 +1079,12 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
             placed[0] = coordinates
             val clipped = coordinates.boundsInWindow()
             val origin = coordinates.positionInWindow()
+            // The far corner goes through the same transform, so a pressed (scaled) tile keeps
+            // its glass under its whole outline instead of only its unscaled size.
+            val far =
+                coordinates.localToWindow(
+                    Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat())
+                )
             originY.value = origin.y
             val windowWidth = view.rootView.width.toFloat()
             val windowHeight = view.rootView.height.toFloat()
@@ -1054,10 +1095,10 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
             // sideways clip too, or its blur covers the full card width past the carousel.
             val left = if (clipSideways) clipped.left else origin.x
             val top = if (clipped.top <= 0.5f) minOf(clipped.top, origin.y) else clipped.top
-            val right = if (clipSideways) clipped.right else origin.x + coordinates.size.width
+            val right = if (clipSideways) clipped.right else far.x
             val bottom =
                 if (clipped.bottom >= windowHeight - 0.5f) {
-                    maxOf(clipped.bottom, origin.y + coordinates.size.height)
+                    maxOf(clipped.bottom, far.y)
                 } else {
                     clipped.bottom
                 }

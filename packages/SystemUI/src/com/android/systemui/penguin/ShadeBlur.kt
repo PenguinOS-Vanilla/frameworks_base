@@ -10,6 +10,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.CrossWindowBlurListeners
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,6 +27,26 @@ object ShadeBlur {
     const val KEY = "qs_blur_enabled"
 
     private var state: MutableStateFlow<Boolean>? = null
+    private var crossWindowState: MutableStateFlow<Boolean>? = null
+
+    /**
+     * Whether windows can blur at all: off with window blurs disabled in Developer options, in
+     * battery saver, or while the display cannot blur.
+     */
+    @JvmStatic
+    fun crossWindow(context: Context): StateFlow<Boolean> =
+        synchronized(this) {
+            crossWindowState
+                ?: run {
+                    val listeners = CrossWindowBlurListeners.getInstance()
+                    MutableStateFlow(listeners.isCrossWindowBlurEnabled).also { flow ->
+                        listeners.addListener(context.applicationContext.mainExecutor) {
+                            flow.value = it
+                        }
+                        crossWindowState = flow
+                    }
+                }
+        }
 
     @JvmStatic
     fun isOn(context: Context): Boolean =
@@ -55,6 +76,10 @@ object ShadeBlur {
 
 @Composable
 fun rememberShadeBlur(): Boolean {
-    val on by ShadeBlur.state(LocalContext.current).collectAsState()
-    return on
+    val context = LocalContext.current
+    val on by ShadeBlur.state(context).collectAsState()
+    // Without window blurs the glass would still blur its own regions; it falls back to solid
+    // panels instead, as the shade does.
+    val crossWindow by ShadeBlur.crossWindow(context).collectAsState()
+    return on && crossWindow
 }
