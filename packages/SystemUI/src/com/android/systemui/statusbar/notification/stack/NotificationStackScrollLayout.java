@@ -4555,8 +4555,9 @@ public class NotificationStackScrollLayout
 
     /** While the lock screen art shows, each card asks it to draw a blurred copy under the card. */
     private void updateGlassBackdrop() {
-        final boolean show = GlassBackdrop.INSTANCE.getDrawing().getValue()
-                && LockscreenStack.getArtShowing() && isAttachedToWindow() && isShown()
+        final boolean show = (GlassBackdrop.INSTANCE.getDrawing().getValue()
+                        && LockscreenStack.getArtShowing() || GlassBackdrop.getWallpaperCopy())
+                && isAttachedToWindow() && isShown()
                 && getAlpha() * mBlurFade > 0f;
         final HashSet<View> shown = new HashSet<>();
         if (show) {

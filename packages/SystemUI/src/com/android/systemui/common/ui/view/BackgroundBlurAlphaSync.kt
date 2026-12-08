@@ -66,7 +66,7 @@ class BackgroundBlurAlphaSync(
             material = if (cos) 1 else 0
             blur.setMaterial(material)
         }
-        publish(cos && blur.isVisible && view.isShown, alpha)
+        publish((cos || GlassBackdrop.wallpaperCopy) && blur.isVisible && view.isShown, alpha)
     }
 
     private fun publish(shown: Boolean, alpha: Float) {

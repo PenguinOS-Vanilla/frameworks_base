@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import java.util.concurrent.CopyOnWriteArrayList
 
 object GlassBackdrop {
     data class Region(
@@ -42,12 +43,28 @@ object GlassBackdrop {
 
     val drawing = mutableStateOf(false)
 
+    /**
+     * Set while the depth wallpaper draws its copy of the wallpaper in the shade window. The copy
+     * hides the real wallpaper that window blur regions blur, so it is cut out under the regions.
+     */
+    @JvmStatic @Volatile var wallpaperCopy = false
+
+    private val listeners = CopyOnWriteArrayList<Runnable>()
+
+    @JvmStatic
+    fun addListener(listener: Runnable) {
+        listeners.add(listener)
+    }
+
     fun update(key: Any, region: Region?) {
         if (region == null || region.alpha <= 0f) {
-            regions.remove(key)
+            if (regions.remove(key) == null) return
         } else if (regions[key] != region) {
             regions[key] = region
+        } else {
+            return
         }
+        listeners.forEach(Runnable::run)
     }
 }
 
