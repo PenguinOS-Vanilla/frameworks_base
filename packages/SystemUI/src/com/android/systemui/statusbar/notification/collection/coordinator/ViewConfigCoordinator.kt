@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.notification.collection.coordinator
 
 import android.content.Context
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
@@ -58,10 +59,25 @@ internal constructor(
 ) : Coordinator, ConfigurationController.ConfigurationListener {
 
     // The Liquid Glass notification look: restyle the cards and their headers.
+    private val glassLookHandler = Handler(Looper.getMainLooper())
+    private var glassLookReinflate = false
+    private val applyGlassLook = Runnable {
+        if (glassLookReinflate) {
+            glassLookReinflate = false
+            onUiModeChanged()
+        } else {
+            mPipeline?.allNotifs?.forEach { entry -> entry.row?.updateBackgroundColors() }
+        }
+    }
+
     private val glassLookObserver =
-        object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                onUiModeChanged()
+        object : ContentObserver(glassLookHandler) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                // Blur and tint only change the card background; the text settings need new
+                // views. A slider writes on every step, so apply once it rests.
+                if (uri != BLUR_URI && uri != TINT_URI) glassLookReinflate = true
+                glassLookHandler.removeCallbacks(applyGlassLook)
+                glassLookHandler.postDelayed(applyGlassLook, GLASS_LOOK_DELAY_MS)
             }
         }
 
@@ -190,5 +206,8 @@ internal constructor(
     companion object {
         private const val TAG = "ViewConfigCoordinator"
         private val DEBUG = Compile.IS_DEBUG && Log.isLoggable(TAG, Log.DEBUG)
+        private val BLUR_URI = Settings.Secure.getUriFor(LiquidGlass.NOTIF_BLUR)
+        private val TINT_URI = Settings.Secure.getUriFor(LiquidGlass.NOTIF_TINT)
+        private const val GLASS_LOOK_DELAY_MS = 120L
     }
 }
