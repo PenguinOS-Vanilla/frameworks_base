@@ -466,8 +466,12 @@ fun ContentScope.NestedScrollingNotificationPanel(
     val density = LocalDensity.current
     val screenCornerRadius = LocalScreenCornerRadius.current
     val scrimCornerRadius = dimensionResource(R.dimen.notification_scrim_corner_radius)
+    val glassTint = ShadeColors.glassNotificationTint(LocalContext.current, isTransparencyEnabled)
+    // Liquid Glass tints over the backdrop rather than cutting it out, see glassNotificationTint.
+    val punchHole = shouldPunchHoleBehindScrim && glassTint == null
     val classicShadeNotificationScrimBgColor =
-        Color(
+        if (glassTint != null) Color(glassTint)
+        else Color(
             ShadeColors.classicShadeNotificationScrimBg(
                 LocalContext.current,
                 blurSupported = isTransparencyEnabled,
@@ -721,7 +725,7 @@ fun ContentScope.NestedScrollingNotificationPanel(
                         // the scrim's background, cutting out the QQS tiles. When used in
                         // conjunction with CompositingStrategy.Offscreen on the parent,
                         // it will only affects content on the current Scene.
-                        .thenIf(shouldPunchHoleBehindScrim) {
+                        .thenIf(punchHole) {
                             Modifier.drawBehind {
                                 drawRect(Color.Black, blendMode = BlendMode.DstOut)
                             }

@@ -134,6 +134,20 @@ object ShadeColors {
         return panel
     }
 
+    /**
+     * With Liquid Glass, the tint the notification scrim lays over the scene backdrop, or null
+     * when Liquid Glass is off. Drawn over the backdrop instead of punching a hole and redrawing
+     * it, so the Shade to Quick Settings transition, where the backdrop and the scrim sit in
+     * different scenes, does not draw the backdrop twice.
+     */
+    @JvmStatic
+    fun glassNotificationTint(context: Context, blurSupported: Boolean): Int? {
+        if (!blurSupported || !LiquidGlass.enabled(context).value) return null
+        if (!glassDualTone(context)) return Color.TRANSPARENT
+        val alpha = (LIQUID_GLASS_DUAL_TONE.coerceIn(0f, 1f) * 255).roundToInt()
+        return ColorUtils.setAlphaComponent(context.getColor(R.color.notification_scrim_base), alpha)
+    }
+
     /** Dual tone for Liquid Glass; the COS shade has its own card glass. */
     @JvmStatic
     private fun glassDualTone(context: Context): Boolean =
