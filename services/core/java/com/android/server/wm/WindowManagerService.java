@@ -7984,9 +7984,10 @@ public class WindowManagerService extends IWindowManager.Stub
 
     // Penguin Laboratory's appearance sliders, in percent: name, default, min, max. Each
     // penguin_liquid_glass_<name> setting goes to persist.sys.penguin.liquid_glass_<name>.
-    private static final String[] LIQUID_GLASS_LOOK_NAMES = {"blur", "tint", "highlight"};
+    // "shade" is the shade's own glass switch (1 on, 0 back to the plain blur).
+    private static final String[] LIQUID_GLASS_LOOK_NAMES = {"blur", "tint", "highlight", "shade"};
     private static final int[][] LIQUID_GLASS_LOOK_RANGES = {
-            {100, 0, 200}, {0, -100, 100}, {100, 0, 200}};
+            {100, 0, 200}, {0, -100, 100}, {100, 0, 200}, {1, 0, 1}};
 
     private static Uri[] liquidGlassLookUris() {
         final Uri[] uris = new Uri[LIQUID_GLASS_LOOK_NAMES.length];
