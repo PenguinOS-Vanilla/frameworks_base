@@ -18,6 +18,9 @@ interface LockscreenClockFace {
 
     @Composable fun Overlay(alpha: () -> Float, unlocking: () -> Float)
 
+    /** Parts of the face drawn outside the clock glass, such as a date kept clear of it. */
+    @Composable fun Extras(alpha: () -> Float, unlocking: () -> Float) {}
+
     fun handoff(): Handoff?
 
     fun onHandedOff()

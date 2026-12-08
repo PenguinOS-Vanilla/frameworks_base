@@ -320,6 +320,15 @@ class LockscreenContent(
                     unlocking = toGone,
                 )
             }
+            clockFace?.Extras(
+                alpha = {
+                    min(viewModel.alpha, contentAlphaAnimatable.value) *
+                        (1f - covered()) *
+                        (1f - LockscreenStack.clockCover) *
+                        aodContent()
+                },
+                unlocking = toGone,
+            )
         }
         LockscreenFrontScrim(lockscreenFrontScrimViewModel)
     }

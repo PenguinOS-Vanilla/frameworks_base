@@ -42,6 +42,9 @@ import com.android.systemui.clocks.glass.glassFallbackPicture
 
 const val CLOCK_GLASS_SETTING = "lock_screen_clock_glass"
 
+/** With the clock glass on, keep the date, weather and other text out of the glass. */
+const val CLOCK_GLASS_CLOCK_ONLY_SETTING = "lock_screen_clock_glass_clock_only"
+
 private const val TAG = "ClockGlass"
 
 /** The wallpaper & style gallery draws its live wallpapers here as a still picture. */

@@ -42,6 +42,7 @@ import android.widget.TextView
 import com.android.systemui.Dependency
 import com.android.systemui.clocks.glass.ClockGlassController
 import com.android.systemui.clocks.glass.ClockGlassStyle
+import com.android.systemui.keyguard.ui.view.CLOCK_GLASS_CLOCK_ONLY_SETTING
 import com.android.systemui.keyguard.ui.view.CLOCK_GLASS_SETTING
 import com.android.systemui.media.MediaSessionManager
 import com.android.systemui.plugins.statusbar.StatusBarStateController
@@ -95,6 +96,7 @@ class ClockStyle @JvmOverloads constructor(
     /** Lunaris' clock glass: each digit filled with the blurred wallpaper behind it. */
     private val textGlass = ClockGlassController(this)
     private var textGlassEnabled = false
+    private var textGlassClockOnly = false
     private var albumArtColorEnabled = false
     private var currentAlbumColor: Int? = null
 
@@ -205,6 +207,7 @@ class ClockStyle @JvmOverloads constructor(
             CLOCK_GRADIENT_ANCHOR_Y_KEY,
             CLOCK_GRADIENT_RADIUS_KEY,
             CLOCK_GLASS_SETTING,
+            CLOCK_GLASS_CLOCK_ONLY_SETTING,
         )
         if (!forHome) statusBarStateController.addCallback(statusBarStateListener)
         if (albumArtColorEnabled) {
@@ -334,6 +337,10 @@ class ClockStyle @JvmOverloads constructor(
             }
             CLOCK_GLASS_SETTING -> {
                 textGlassEnabled = TunerService.parseInteger(newValue, 0) != 0
+                applyClockColors()
+            }
+            CLOCK_GLASS_CLOCK_ONLY_SETTING -> {
+                textGlassClockOnly = TunerService.parseInteger(newValue, 0) != 0
                 applyClockColors()
             }
             CLOCK_GRADIENT_RADIUS_KEY -> {
@@ -675,12 +682,13 @@ class ClockStyle @JvmOverloads constructor(
             (tc.getTag(R.id.original_typeface) as? Typeface)?.let { tc.typeface = it }
             val originalColor = tc.getTag(R.id.original_text_color) as? Int ?: tc.currentTextColor
             val isWhiteOriginal = (originalColor and 0x00FFFFFF) == (whiteColor and 0x00FFFFFF)
+            val glassHere = useGlass && !(textGlassClockOnly && ClockGlassController.isDate(tc))
             when {
                 isDozing -> {
                     clearGradientFromView(tc)
                     tc.setTextColor(whiteColor)
                 }
-                useGlass -> {
+                glassHere -> {
                     clearGradientFromView(tc)
                     tc.setTextColor(if (isWhiteOriginal) resolveClockColor() else originalColor)
                 }
@@ -697,7 +705,7 @@ class ClockStyle @JvmOverloads constructor(
                     tc.setTextColor(resolveClockColor())
                 }
             }
-            if (useGlass) {
+            if (glassHere) {
                 textGlass.add(
                     tc,
                     if (ClockGlassController.isDate(tc)) ClockGlassStyle.DATE_DEFAULT
@@ -711,12 +719,13 @@ class ClockStyle @JvmOverloads constructor(
             if (tv is TextClock) continue
             val originalColor = tv.getTag(R.id.original_text_color) as? Int ?: tv.currentTextColor
             val isWhiteOriginal = (originalColor and 0x00FFFFFF) == (whiteColor and 0x00FFFFFF)
+            val glassHere = useGlass && !textGlassClockOnly
             when {
                 isDozing -> {
                     clearGradientFromView(tv)
                     tv.setTextColor(whiteColor)
                 }
-                useGlass -> {
+                glassHere -> {
                     clearGradientFromView(tv)
                     tv.setTextColor(if (isWhiteOriginal) resolveClockColor() else originalColor)
                 }
@@ -733,7 +742,7 @@ class ClockStyle @JvmOverloads constructor(
                     tv.setTextColor(resolveClockColor())
                 }
             }
-            if (useGlass) {
+            if (glassHere) {
                 textGlass.add(
                     tv,
                     if (ClockGlassController.isDate(tv)) ClockGlassStyle.DATE_DEFAULT
