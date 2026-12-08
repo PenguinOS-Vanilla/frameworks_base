@@ -7709,7 +7709,9 @@ public final class Settings {
         public static final String STATUSBAR_COLORED_ICONS = "statusbar_colored_icons";
 
         /**
-         * Defines the screen-off animation to display
+         * Defines the screen-off animation to display.
+         * 0 = Fade (default), 1 = CRT, 2 = Scale, 3 = Iris, 4 = Desaturate, 5 = Shutter,
+         * 6 = Blackhole
          * @hide
          */
         public static final String SCREEN_OFF_ANIMATION = "screen_off_animation";
