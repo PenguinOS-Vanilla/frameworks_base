@@ -77,6 +77,15 @@ constructor(
                 UserHandle.USER_CURRENT,
             ) == 1
 
+    /** Penguin: app icon style, 0 = circle, 1 = ColorOS style icon inside a dark ring. */
+    private fun iconStyle(): Int =
+        Settings.System.getIntForUser(
+            sysuiContext.contentResolver,
+            ICON_STYLE_SETTING,
+            0,
+            UserHandle.USER_CURRENT,
+        )
+
     private val standardIconFactory: BaseIconFactory
         get() =
             BaseIconFactory(
@@ -131,6 +140,8 @@ constructor(
 
     @Volatile private var lastStandardThemed: Boolean? = null
 
+    @Volatile private var lastStandardStyle: Int? = null
+
     /** Cache of black and white icons for use on AOD */
     private val skeletonCache = AppIconCache(systemClock = systemClock)
 
@@ -140,16 +151,18 @@ constructor(
         instanceKey: String,
     ): Drawable {
         val themed = shouldUseThemedIcons()
-        if (themed != lastStandardThemed) {
+        val style = iconStyle()
+        if (themed != lastStandardThemed || style != lastStandardStyle) {
             // Icons cached with the other appearance must not be reused.
             standardCache.purgeCache(emptyList())
             lastStandardThemed = themed
+            lastStandardStyle = style
         }
         return standardCache.getOrFetchAppIcon(
             packageName = packageName,
             userHandle = userHandle,
             drawableInstanceKey = instanceKey,
-            createDrawable = { it.createIconDrawable(themed = themed) },
+            createDrawable = { it.createIconDrawable(themed = themed, ringed = style == 1) },
         ) {
             fetchAppIconBitmapInfo(standardIconFactory, packageName, userHandle)
         }
@@ -181,6 +194,7 @@ constructor(
     private fun BitmapInfo.createIconDrawable(
         themed: Boolean,
         outlined: Boolean = false,
+        ringed: Boolean = false,
     ): Drawable {
         val icon =
             newIcon(
@@ -188,6 +202,24 @@ constructor(
                     creationFlags = if (themed) BitmapInfo.FLAG_THEMED else 0,
                 )
                 .apply { isAnimationEnabled = false }
+
+        if (ringed) {
+            // ColorOS style: the icon sits inside a dark disc, which shows as a ring around it.
+            val ring =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(
+                        sysuiContext.resources.getColor(
+                            R.color.materialColorSurfaceContainerLowest,
+                            null,
+                        )
+                    )
+                }
+            val ringedIcon = LayerDrawable(arrayOf(ring, icon))
+            val inset = (iconSize * RING_INSET_FRACTION).toInt()
+            ringedIcon.setLayerInset(1, inset, inset, inset, inset)
+            return ringedIcon
+        }
 
         if (outlined) {
             val outline =
@@ -245,3 +277,6 @@ constructor(
         const val TAG = "AppIconProviderImpl"
     }
 }
+
+private const val ICON_STYLE_SETTING = "notification_app_icon_style"
+private const val RING_INSET_FRACTION = 0.14f

@@ -121,6 +121,12 @@ constructor(
             coloredIconsObserver,
             UserHandle.USER_ALL,
         )
+        shadeContext.contentResolver.registerContentObserver(
+            Settings.System.getUriFor("notification_app_icon_style"),
+            false,
+            coloredIconsObserver,
+            UserHandle.USER_ALL,
+        )
     }
 
     private val coloredIconsObserver =
