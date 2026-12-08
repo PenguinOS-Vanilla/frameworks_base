@@ -52,6 +52,7 @@ class NetworkSpeedController private constructor(
     private var autoHide = false
     private var position = POSITION_RIGHT
     private var singleLine = false
+    private var textScale = 100
     private var refreshIntervalMs = DEFAULT_REFRESH_INTERVAL_SECONDS * 1000L
     private var lastTime = 0L
     private var lastTotalBytes = 0L
@@ -123,6 +124,7 @@ class NetworkSpeedController private constructor(
             Settings.System.NETWORK_SPEED_POSITION,
             Settings.System.NETWORK_SPEED_LAYOUT,
             Settings.System.NETWORK_SPEED_REFRESH_INTERVAL,
+            Settings.System.NETWORK_SPEED_TEXT_SIZE,
         ).forEach { key ->
             contentResolver.registerContentObserver(
                 Settings.System.getUriFor(key), false, networkSpeedObserver, UserHandle.USER_ALL)
@@ -149,6 +151,7 @@ class NetworkSpeedController private constructor(
         position = if (readSetting(Settings.System.NETWORK_SPEED_POSITION, POSITION_RIGHT) ==
                 POSITION_LEFT) POSITION_LEFT else POSITION_RIGHT
         singleLine = readSetting(Settings.System.NETWORK_SPEED_LAYOUT, 1) == 0
+        textScale = readSetting(Settings.System.NETWORK_SPEED_TEXT_SIZE, 100).coerceIn(80, 120)
         refreshIntervalMs = readSetting(
             Settings.System.NETWORK_SPEED_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL_SECONDS
         ).coerceIn(1, 6) * 1000L
@@ -174,6 +177,7 @@ class NetworkSpeedController private constructor(
         setSpeedText(speed)
         setSlot(SLOT_NETWORK_SPEED)
         singleLine = this@NetworkSpeedController.singleLine
+        textScale = this@NetworkSpeedController.textScale
     }
 
     private fun publishState() {

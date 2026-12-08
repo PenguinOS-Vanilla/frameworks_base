@@ -23,17 +23,19 @@ class NetworkSpeedIconState {
     private var mSpeedText: Long = 0
     private var mSlot: String? = null
     var singleLine: Boolean = false
+    var textScale: Int = 100
 
     override fun equals(other: Any?): Boolean {
         if (other !is NetworkSpeedIconState) return false
         return mVisible == other.mVisible &&
                mSpeedText == other.mSpeedText &&
                mSlot == other.mSlot &&
-               singleLine == other.singleLine
+               singleLine == other.singleLine &&
+               textScale == other.textScale
     }
 
     override fun hashCode(): Int {
-        return Objects.hash(mVisible, mSpeedText, mSlot, singleLine)
+        return Objects.hash(mVisible, mSpeedText, mSlot, singleLine, textScale)
     }
 
     fun setSpeedText(speed: Long) {
@@ -49,6 +51,7 @@ class NetworkSpeedIconState {
         target.mSpeedText = this.mSpeedText
         target.mSlot = this.mSlot
         target.singleLine = this.singleLine
+        target.textScale = this.textScale
     }
 
     fun setVisible(visible: Boolean) {
@@ -72,6 +75,6 @@ class NetworkSpeedIconState {
     }
 
     override fun toString(): String {
-        return "NetworkSpeedIconState(slot: $mSlot, visible: $mVisible, speed: $mSpeedText, singleLine: $singleLine)"
+        return "NetworkSpeedIconState(slot: $mSlot, visible: $mVisible, speed: $mSpeedText, singleLine: $singleLine, textScale: $textScale)"
     }
 }

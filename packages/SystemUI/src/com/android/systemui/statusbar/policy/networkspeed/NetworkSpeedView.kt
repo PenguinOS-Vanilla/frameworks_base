@@ -103,8 +103,8 @@ class NetworkSpeedView @JvmOverloads constructor(
             // One line: the unit follows the number, a size smaller.
             val text = SpannableString("$number $unit")
             text.setSpan(
-                AbsoluteSizeSpan(resources.getDimensionPixelSize(
-                    R.dimen.network_speed_single_line_unit_text_size)),
+                AbsoluteSizeSpan(Math.round(resources.getDimension(
+                    R.dimen.network_speed_single_line_unit_text_size) * scale())),
                 number.length, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             speedNumber?.text = text
         } else {
@@ -211,10 +211,10 @@ class NetworkSpeedView @JvmOverloads constructor(
             return
         }
 
-        if (state == null || state?.singleLine != newState.singleLine) {
-            updateTextLayout(newState.singleLine)
-        }
+        val relayout = state == null || state?.singleLine != newState.singleLine ||
+            state?.textScale != newState.textScale
         state = newState.copy()
+        if (relayout) updateTextLayout(newState.singleLine)
         updateVisibility()
 
         if (newState.isVisible()) {
@@ -250,9 +250,12 @@ class NetworkSpeedView @JvmOverloads constructor(
         }
     }
 
+    private fun scale(): Float = (state?.textScale ?: 100) / 100f
+
     private fun updateTextLayout(singleLine: Boolean) {
-        speedText.minimumWidth =
-            if (singleLine) 0 else resources.getDimensionPixelSize(R.dimen.network_speed_view_width)
+        val scale = scale()
+        speedText.minimumWidth = if (singleLine) 0
+            else Math.round(resources.getDimension(R.dimen.network_speed_view_width) * scale)
         speedNumber?.let { number ->
             number.layoutParams = (number.layoutParams as LayoutParams).apply {
                 bottomMargin = if (singleLine) 0
@@ -260,8 +263,10 @@ class NetworkSpeedView @JvmOverloads constructor(
             }
             number.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(
                 if (singleLine) R.dimen.network_speed_single_line_text_size
-                else R.dimen.network_speed_text_size))
+                else R.dimen.network_speed_text_size) * scale)
         }
+        speedUnit?.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+            resources.getDimension(R.dimen.network_speed_unit_text_size) * scale)
         speedUnit?.visibility = when {
             singleLine -> View.GONE
             visibleState == 0 -> View.VISIBLE

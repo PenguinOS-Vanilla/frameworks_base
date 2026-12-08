@@ -7408,6 +7408,12 @@ public final class Settings {
         public static final String NETWORK_SPEED_REFRESH_INTERVAL = "network_speed_refresh_interval";
 
         /**
+         * Network speed text size, in percent of the default (80-120).
+         * @hide
+         */
+        public static final String NETWORK_SPEED_TEXT_SIZE = "network_speed_text_size";
+
+        /**
          * Whether to show the battery info on the lockscreen while charging
          * @hide
          */
