@@ -137,10 +137,9 @@ class NetworkSpeedController private constructor(
     private fun updateSettings() {
         if (Settings.System.getStringForUser(contentResolver,
                 Settings.System.NETWORK_SPEED_ENABLED, UserHandle.USER_CURRENT) == null) {
-            val hiddenIcons = Settings.Secure.getStringForUser(
-                contentResolver, ICON_HIDE_LIST, UserHandle.USER_CURRENT)
-            val wasEnabled = !hiddenIcons.isNullOrEmpty() &&
-                SLOT_NETWORK_SPEED !in hiddenIcons.split(',').map { it.trim() }
+            // Carry over the old network traffic meter: on if it showed any direction.
+            val wasEnabled = Settings.Secure.getIntForUser(contentResolver,
+                Settings.Secure.NETWORK_TRAFFIC_MODE, 0, UserHandle.USER_CURRENT) != 0
             Settings.System.putIntForUser(contentResolver,
                 Settings.System.NETWORK_SPEED_ENABLED, if (wasEnabled) 1 else 0,
                 UserHandle.USER_CURRENT)
