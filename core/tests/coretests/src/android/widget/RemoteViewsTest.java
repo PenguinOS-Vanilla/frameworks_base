@@ -94,6 +94,7 @@ import org.junit.Test;
 import org.junit.rules.ExpectedException;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.junit.Ignore;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -750,6 +751,44 @@ public class RemoteViewsTest {
         int tagKey = com.android.internal.R.id.remote_checked_change_listener_tag;
         views.setIntTag(R.id.value_two, tagKey, 0);
         return views;
+    }
+
+    private RemoteViews createRemoteViewsWithClobberedCheckedListener() {
+        return createRemoteViewsWithClobberedCheckedListener(R.layout.radiogroup_checkedchild);
+    }
+
+    @Ignore("b/529138788")
+    @Test
+    public void setCompoundButtonChecked_doesNotFireListenerWhenClobbered() throws Exception {
+        RemoteViews views = createRemoteViewsWithClobberedCheckedListener();
+        views.setCompoundButtonChecked(R.id.value_two, true);
+
+        boolean[] interactionFired = new boolean[1];
+        RemoteViews.InteractionHandler handler = (view, pendingIntent, response) -> {
+            interactionFired[0] = true;
+            return true;
+        };
+
+        views.apply(mContext, mContainer, handler);
+
+        assertFalse("Interaction should not have been fired!", interactionFired[0]);
+    }
+
+    @Test
+    public void setRadioGroupChecked_doesNotFireListenerWhenClobbered() throws Exception {
+        RemoteViews views = createRemoteViewsWithClobberedCheckedListener();
+        views.setRadioGroupChecked(R.id.group, R.id.value_two);
+
+        boolean[] interactionFired = new boolean[1];
+        RemoteViews.InteractionHandler handler = (view, pendingIntent, response) -> {
+            interactionFired[0] = true;
+            return true;
+        };
+
+        views.apply(mContext, mContainer, handler);
+
+        assertFalse("Interaction should not have been fired on RadioGroup check!",
+                interactionFired[0]);
     }
 
     @Test
