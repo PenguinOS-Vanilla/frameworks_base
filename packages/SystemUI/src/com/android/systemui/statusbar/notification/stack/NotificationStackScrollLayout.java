@@ -6022,6 +6022,8 @@ public class NotificationStackScrollLayout
         }
         mEmptyShadeView = emptyShadeView;
         addView(mEmptyShadeView, index);
+        // The view is inflated again after theme changes, after the colors were last updated.
+        updateDecorViews();
     }
 
     public boolean isEmptyShadeViewVisible() {
