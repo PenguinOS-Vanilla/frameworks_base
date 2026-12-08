@@ -534,12 +534,22 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mBackgroundBlurDrawable.setMaterial(mCosMaterial);
         final float density = getResources().getDisplayMetrics().density;
-        mBackgroundBlurDrawable.setBlurRadius(mCosMaterial >= 9
+        final int radius = mCosMaterial >= 9
                 ? Math.round(COS_HEADS_UP_BLUR_DP * density)
                 : mCosMaterial != 0 && LiquidGlass.isEnabled(getContext())
                         ? Math.round(COS_CARD_BLUR_DP * density)
                         : getResources().getDimensionPixelSize(
-                                R.dimen.notification_background_blur_radius));
+                                R.dimen.notification_background_blur_radius);
+        // Liquid Glass lets the user scale the card blur.
+        mBackgroundBlurDrawable.setBlurRadius(LiquidGlass.isEnabled(getContext())
+                ? Math.round(radius * LiquidGlass.notifLook(getContext(), LiquidGlass.NOTIF_BLUR,
+                        100) / 100f)
+                : radius);
+    }
+
+    /** Re-reads the Liquid Glass notification blur and material. */
+    public void refreshGlassLook() {
+        updateCosMaterial();
     }
 
     private static final float COS_HEADS_UP_BLUR_DP = 14f;
@@ -557,13 +567,16 @@ public class NotificationBackgroundView extends View implements Dumpable,
         // A light frost keeps light theme text readable on the dark shade glass and on AOD.
         final boolean frostHere = artCoversBlur() || (cos
                 && mCosMaterial == COS_LIGHT_CARD_MATERIAL && LockscreenStack.getDozing());
-        final int surface = frostHere
+        int surface = frostHere
                 ? surfaceFor(tintColor)
                 : cos
                         ? (mCosMaterial == COS_LIGHT_CARD_MATERIAL ? COS_LIGHT_CARD_FROST
                                 : Color.TRANSPARENT)
                         : glassOnBlur() && tintColor == mNormalColor
                                 ? Color.TRANSPARENT : surfaceFor(tintColor);
+        if (LiquidGlass.isEnabled(getContext()) && tintColor == mNormalColor) {
+            surface = LiquidGlass.tintNotification(getContext(), surface);
+        }
         if (notificationRowTransparency()) {
             ((GradientDrawable) baseLayer.mutate()).setColor(surface);
         } else {
@@ -572,8 +585,12 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         if (mBackgroundBlurDrawable != null) {
             // Only the blur drawable is drawn while it exists; it carries the frost itself.
+            final int blurColor = cos && !frostHere ? surface : surfaceFor(tintColor);
             mBackgroundBlurDrawable.setColor(
-                    cos && !frostHere ? surface : surfaceFor(tintColor));
+                    LiquidGlass.isEnabled(getContext()) && tintColor == mNormalColor
+                            && blurColor != surface
+                            ? LiquidGlass.tintNotification(getContext(), blurColor)
+                            : blurColor);
         }
         mTintColor = tintColor;
         setStatefulColors();

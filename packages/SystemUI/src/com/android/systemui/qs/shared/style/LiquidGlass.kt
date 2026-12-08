@@ -217,6 +217,49 @@ object LiquidGlass {
 
     private const val NOTIFICATION_GAP_DP = 8
 
+    /** Notification card blur, in percent of the default (0 to 200). */
+    const val NOTIF_BLUR = "penguin_liquid_glass_notif_blur"
+    /** Notification card tint, darker (-100) to lighter (100). */
+    const val NOTIF_TINT = "penguin_liquid_glass_notif_tint"
+    /** Size of the app name in the notification header, in percent (80 to 130). */
+    const val NOTIF_HEADER_SIZE = "penguin_liquid_glass_notif_header_size"
+    /** Font weight of the app name in the notification header. */
+    const val NOTIF_HEADER_WEIGHT = "penguin_liquid_glass_notif_header_weight"
+    /** Font weight of the notification title. */
+    const val NOTIF_TITLE_WEIGHT = "penguin_liquid_glass_notif_title_weight"
+    /** The default header and title weight, between semibold and bold as iOS draws them. */
+    const val NOTIF_DEFAULT_WEIGHT = 650
+
+    @JvmField
+    val NOTIF_KEYS =
+        arrayOf(NOTIF_BLUR, NOTIF_TINT, NOTIF_HEADER_SIZE, NOTIF_HEADER_WEIGHT, NOTIF_TITLE_WEIGHT)
+
+    @JvmStatic
+    fun notifLook(context: Context, key: String, default: Int): Int =
+        Settings.Secure.getIntForUser(
+            context.contentResolver,
+            key,
+            default,
+            UserHandle.USER_CURRENT,
+        )
+
+    /** [color] moved towards white or black by the notification tint setting. */
+    @JvmStatic
+    fun tintNotification(context: Context, color: Int): Int {
+        val tint = notifLook(context, NOTIF_TINT, 0).coerceIn(-100, 100)
+        if (tint == 0) return color
+        val amount = kotlin.math.abs(tint) / 100f
+        val target = if (tint > 0) 255 else 0
+        fun mix(c: Int) = (c + (target - c) * amount * 0.6f).toInt().coerceIn(0, 255)
+        val alpha = android.graphics.Color.alpha(color)
+        return android.graphics.Color.argb(
+            (alpha + (255 - alpha) * amount * 0.35f).toInt().coerceIn(0, 255),
+            mix(android.graphics.Color.red(color)),
+            mix(android.graphics.Color.green(color)),
+            mix(android.graphics.Color.blue(color)),
+        )
+    }
+
     @JvmStatic fun viewSurface(): Int = LiquidGlassTune.color("view_surface", 0x59121216)
 
     @JvmStatic

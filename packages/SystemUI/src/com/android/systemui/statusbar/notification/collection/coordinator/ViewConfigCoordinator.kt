@@ -16,12 +16,19 @@
 
 package com.android.systemui.statusbar.notification.collection.coordinator
 
+import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.Log
 import com.android.app.tracing.traceSection
 import com.android.internal.widget.MessagingGroup
 import com.android.internal.widget.MessagingMessage
 import com.android.keyguard.KeyguardUpdateMonitor
 import com.android.keyguard.KeyguardUpdateMonitorCallback
+import com.android.systemui.qs.shared.style.LiquidGlass
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.UserChangedListener
@@ -47,7 +54,16 @@ internal constructor(
     private val mGutsManager: NotificationGutsManager,
     private val mKeyguardUpdateMonitor: KeyguardUpdateMonitor,
     private val colorUpdateLogger: ColorUpdateLogger,
+    @ShadeDisplayAware private val context: Context,
 ) : Coordinator, ConfigurationController.ConfigurationListener {
+
+    // The Liquid Glass notification look: restyle the cards and their headers.
+    private val glassLookObserver =
+        object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                onUiModeChanged()
+            }
+        }
 
     private var mIsSwitchingUser = false
     private var mReinflateNotificationsOnUserSwitched = false
@@ -86,6 +102,14 @@ internal constructor(
         mLockscreenUserManager.addUserChangedListener(mUserChangedListener)
         mConfigurationController.addCallback(this)
         mKeyguardUpdateMonitor.registerCallback(mKeyguardUpdateCallback)
+        for (key in LiquidGlass.NOTIF_KEYS) {
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(key),
+                false,
+                glassLookObserver,
+                UserHandle.USER_ALL,
+            )
+        }
     }
 
     override fun onDensityOrFontScaleChanged() {

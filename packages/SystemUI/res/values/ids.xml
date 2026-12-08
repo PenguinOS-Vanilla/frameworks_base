@@ -319,4 +319,6 @@
     <item type="id" name="original_text_color" />
     <item type="id" name="original_typeface" />
     <item type="id" name="original_alpha" />
+    <!-- The app name size before the Liquid Glass header size is applied. -->
+    <item type="id" name="glass_base_text_size" />
 </resources>

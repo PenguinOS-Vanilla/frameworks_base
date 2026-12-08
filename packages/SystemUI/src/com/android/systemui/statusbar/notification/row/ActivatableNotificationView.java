@@ -179,6 +179,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     public void updateBackgroundColors() {
         updateColors();
         initBackground();
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.refreshGlassLook();
+        }
         updateBackgroundTint();
     }
 

@@ -43,6 +43,7 @@ import com.android.internal.util.ContrastColorUtil;
 import com.android.internal.widget.NotificationActionListLayout;
 import com.android.systemui.Dependency;
 import com.android.systemui.UiOffloadThread;
+import com.android.systemui.qs.shared.style.LiquidGlass;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.CrossFadeHelper;
 import com.android.systemui.statusbar.TransformableView;
@@ -275,8 +276,8 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
         // Reinspect the notification. Before the super call, because the super call also updates
         // the transformation types and we need to have our values set by then.
         resolveTemplateViews(row.getEntryAdapter().getSbn());
-        emphasizeForGlass(mTitle);
-        emphasizeForGlass(mAltTitle);
+        emphasizeForGlass(mTitle, LiquidGlass.NOTIF_TITLE_WEIGHT);
+        emphasizeForGlass(mAltTitle, LiquidGlass.NOTIF_TITLE_WEIGHT);
         super.onContentUpdated(row);
         // With the modern templates, a large icon visually overlaps the header, so we can't
         // hide the header, we must show it.

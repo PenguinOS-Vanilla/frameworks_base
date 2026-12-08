@@ -156,21 +156,35 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
         mRoundnessChangedListener = listener;
     }
 
-    /** With Liquid Glass, set the app name and title in semibold so they stand out. */
-    protected void emphasizeForGlass(@Nullable TextView text) {
+    /**
+     * With Liquid Glass, set the app name or title in the weight the user picked, semibold to
+     * bold by default so they stand out. [weightKey] is the Liquid Glass setting to read.
+     */
+    protected void emphasizeForGlass(@Nullable TextView text, String weightKey) {
         if (text == null || !LiquidGlass.isEnabled(mView.getContext())) return;
+        final int weight = Math.max(100, Math.min(1000, LiquidGlass.notifLook(mView.getContext(),
+                weightKey, LiquidGlass.NOTIF_DEFAULT_WEIGHT)));
         Typeface typeface = text.getTypeface();
-        if (typeface == null || typeface.getWeight() < GLASS_EMPHASIS_WEIGHT) {
-            text.setTypeface(Typeface.create(typeface, GLASS_EMPHASIS_WEIGHT,
-                    typeface != null && typeface.isItalic()));
-        }
-        // A variable font, such as Urbanist, sets the weight on its axis, between semibold and
-        // bold, which matches how much heavier than the body iOS draws the title.
-        text.setFontVariationSettings(GLASS_EMPHASIS_AXIS);
+        text.setTypeface(Typeface.create(typeface, weight,
+                typeface != null && typeface.isItalic()));
+        // A variable font, such as Urbanist, sets the weight on its axis.
+        text.setFontVariationSettings("'wght' " + weight);
     }
 
-    private static final int GLASS_EMPHASIS_WEIGHT = 600;
-    private static final String GLASS_EMPHASIS_AXIS = "'wght' 650";
+    /** With Liquid Glass, scale the app name to the size the user picked. */
+    private void scaleForGlass(@Nullable TextView text) {
+        if (text == null) return;
+        Object base = text.getTag(R.id.glass_base_text_size);
+        if (!(base instanceof Float)) {
+            base = text.getTextSize();
+            text.setTag(R.id.glass_base_text_size, base);
+        }
+        final float scale = LiquidGlass.isEnabled(mView.getContext())
+                ? Math.max(80, Math.min(130, LiquidGlass.notifLook(mView.getContext(),
+                        LiquidGlass.NOTIF_HEADER_SIZE, 100))) / 100f
+                : 1f;
+        text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, (Float) base * scale);
+    }
 
     protected void resolveHeaderViews() {
         mIcon = mView.findViewById(com.android.internal.R.id.icon);
@@ -230,7 +244,8 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
 
         // Reinspect the notification.
         resolveHeaderViews();
-        emphasizeForGlass(mAppNameText);
+        emphasizeForGlass(mAppNameText, LiquidGlass.NOTIF_HEADER_WEIGHT);
+        scaleForGlass(mAppNameText);
         updateTransformedTypes();
         addRemainingTransformTypes();
         updateCropToPaddingForImageViews();
