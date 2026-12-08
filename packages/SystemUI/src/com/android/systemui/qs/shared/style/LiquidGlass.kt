@@ -1048,10 +1048,13 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
         // SurfaceFlinger instead of blurring the screen a second time.
         else if (cosShade) LiquidGlassTune.f("tile_blur_cos", panelBlur).toInt()
         else LiquidGlassTune.f("tile_blur", 90.0f).toInt()
+    // The blur slider at 0 keeps a region, so the tile shows what is behind the shade clearly
+    // instead of the shade's own blur.
+    val tileRadius = glassRadius.coerceAtLeast(1)
     val allowed = LocalGlassBlurAllowed.current
     // Lunaris' shade blur toggle: the shade glass falls back to solid panels.
     val shadeBlur = com.android.systemui.penguin.rememberShadeBlur()
-    val radius = if (shadeBlur) glassRadius else 0
+    val radius = if (shadeBlur) tileRadius else 0
     SideEffect { if (radius <= 0) drawable[0]?.setVisible(false, false) }
     DisposableEffect(view) { onDispose { drawable[0]?.setVisible(false, false) } }
     if (radius <= 0) return this

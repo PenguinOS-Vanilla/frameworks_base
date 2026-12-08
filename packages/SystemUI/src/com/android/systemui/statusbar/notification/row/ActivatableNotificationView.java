@@ -46,6 +46,7 @@ import com.android.app.animation.Interpolators;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.jank.InteractionJankMonitor.Configuration;
 import com.android.systemui.penguin.LockscreenStack;
+import com.android.systemui.qs.shared.style.LiquidGlass;
 import com.android.systemui.Flags;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
@@ -386,7 +387,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     protected boolean usesBlurredBackground() {
         return usesTransparentBackground() && lockscreenBlurForNotifications()
                 && mBgTint == NO_COLOR
-                && (mOnKeyguard || blursAsHeadsUp() || LockscreenStack.isExpanded());
+                && (mOnKeyguard || blursAsHeadsUp() || LockscreenStack.isExpanded()
+                        || LiquidGlass.isEnabled(getContext()));
     }
 
     protected boolean blursAsHeadsUp() {

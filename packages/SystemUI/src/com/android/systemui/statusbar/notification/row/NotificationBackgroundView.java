@@ -541,9 +541,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
                         : getResources().getDimensionPixelSize(
                                 R.dimen.notification_background_blur_radius);
         // Liquid Glass lets the user scale the card blur.
+        // At 0 the card keeps its region and shows what is behind it clearly.
         mBackgroundBlurDrawable.setBlurRadius(LiquidGlass.isEnabled(getContext())
-                ? Math.round(radius * LiquidGlass.notifLook(getContext(), LiquidGlass.NOTIF_BLUR,
-                        100) / 100f)
+                ? Math.max(1, Math.round(radius * LiquidGlass.notifLook(getContext(),
+                        LiquidGlass.NOTIF_BLUR, 100) / 100f))
                 : radius);
     }
 
