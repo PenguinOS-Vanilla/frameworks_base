@@ -61,6 +61,10 @@ fun TransitionBuilder.toSingleShadeTransition(
 
     if (!isLargeScreenPortrait) {
         translate(Notifications.Elements.NotificationScrim, Edge.Top, false)
+        // QQS leaves with the shade. It used to rely on an opaque scrim covering it; over the
+        // see-through Liquid Glass scrim it stayed in place until the shade was gone.
+        translate(QuickSettings.Elements.QuickQuickSettingsAndMedia, Edge.Top, false)
+        fractionRange(start = .3f) { fade(QuickSettings.Elements.QuickQuickSettingsAndMedia) }
         fractionRange(start = .42f, easing = Easings.Legacy) {
             fade(Notifications.Elements.StackPlaceholder)
         }

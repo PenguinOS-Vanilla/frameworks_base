@@ -38,6 +38,7 @@ import com.android.systemui.scene.ui.composable.transitions.fromBouncerPreview
 import com.android.systemui.scene.ui.composable.transitions.fromBouncerTransition
 import com.android.systemui.scene.ui.composable.transitions.goneToAodEnterFromTop
 import com.android.systemui.scene.ui.composable.transitions.goneToQuickSettingsTransition
+import com.android.systemui.scene.ui.composable.transitions.quickSettingsToGoneTransition
 import com.android.systemui.scene.ui.composable.transitions.goneToSingleShadeTransition
 import com.android.systemui.scene.ui.composable.transitions.goneToSplitShadeTransition
 import com.android.systemui.scene.ui.composable.transitions.lockscreenFadeOutTransition
@@ -269,7 +270,16 @@ class SceneContainerTransitions(
                 cuj = Cuj.CUJ_NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE,
                 cujTag = TAG_COLLAPSE,
             ) {
-                reversed { goneToQuickSettingsTransition() }
+                quickSettingsToGoneTransition()
+            }
+            from(
+                Scenes.QuickSettings,
+                to = Scenes.Gone,
+                key = SlightlyFasterShadeTransition,
+                cuj = Cuj.CUJ_NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE,
+                cujTag = TAG_COLLAPSE,
+            ) {
+                quickSettingsToGoneTransition(durationScale = 0.9)
             }
             from(
                 Scenes.QuickSettings,

@@ -62,4 +62,38 @@ fun TransitionBuilder.toQuickSettingsSceneTransition(durationScale: Double = 1.0
     translate(QuickSettingsScene.Companion.InternalScenes.Edit.rootElementKey, Edge.Top, true)
 }
 
+/**
+ * QS straight to home (a home swipe, a collapse). The content slides off the top and fades: over a
+ * see-through (Liquid Glass) shade, content that only nudged up stayed over the app until the end.
+ */
+fun TransitionBuilder.quickSettingsToGoneTransition(durationScale: Double = 1.0) {
+    spec = tween(durationMillis = (DefaultDuration * durationScale).inWholeMilliseconds.toInt())
+
+    val translationY = ShadeHeader.Dimensions.CollapsedHeightForTransitions
+    translate(
+        ShadeHeader.Elements.ExpandedContent,
+        y = -(ShadeHeader.Dimensions.ExpandedHeight - translationY),
+    )
+    translate(ShadeHeader.Elements.Clock, y = -translationY)
+    translate(ShadeHeader.Elements.ShadeCarrierGroup, y = -translationY)
+
+    fractionRange(end = .42f) {
+        fade(ShadeHeader.Elements.ExpandedContent)
+        fade(ShadeHeader.Elements.Clock)
+        fade(ShadeHeader.Elements.ShadeCarrierGroup)
+        fade(Elements.BrightnessSlider)
+    }
+
+    fade(Notifications.Elements.HeadsUpNotificationPlaceholder)
+    fade(Shade.Elements.BackgroundScrim)
+
+    translate(Elements.QuickSettingsContent, Edge.Top, false)
+    fractionRange(end = .6f) {
+        fade(Elements.QuickSettingsContent)
+        fade(Elements.FooterActions)
+    }
+    translate(Notifications.Elements.NotificationScrim, Edge.Top, false)
+    translate(QuickSettingsScene.Companion.InternalScenes.Edit.rootElementKey, Edge.Top, true)
+}
+
 private val DefaultDuration = 500.milliseconds
