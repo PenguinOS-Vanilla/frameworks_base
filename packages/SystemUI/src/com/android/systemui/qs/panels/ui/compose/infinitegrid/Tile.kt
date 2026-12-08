@@ -19,6 +19,8 @@
 package com.android.systemui.qs.panels.ui.compose.infinitegrid
 
 import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.TileDataUsageCaption
+import com.android.systemui.penguin.rememberTileDataUsage
 import com.android.systemui.penguin.lunarisSwitchRow
 import android.content.Context
 import android.content.res.Resources
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -332,7 +335,27 @@ fun ContentScope.Tile(
                         } else {
                             { getTileIcon(icon = icon) }
                         }
-                    if (iconOnly) {
+                    val usage =
+                        if (iconOnly && round) rememberTileDataUsage(uiState.secondaryLabel)
+                        else null
+                    if (iconOnly && usage != null && tileStyle != null) {
+                        // A round tile has no label, so it shows the day's data usage under
+                        // its icon.
+                        Column(
+                            modifier =
+                                Modifier.align(Alignment.Center).bounceScale {
+                                    currentBounceableInfo.bounceable.iconBounceScale
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            SmallTileContent(
+                                iconProvider = iconProvider,
+                                color = colors.icon,
+                                size = { tileStyle.roundIconSize(TileHeight) * 0.8f },
+                            )
+                            TileDataUsageCaption(usage, colors.icon, TileHeight * 0.64f)
+                        }
+                    } else if (iconOnly) {
                         SmallTileContent(
                             iconProvider = iconProvider,
                             color = colors.icon,
