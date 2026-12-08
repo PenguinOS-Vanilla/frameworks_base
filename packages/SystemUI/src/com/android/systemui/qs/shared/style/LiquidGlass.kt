@@ -171,7 +171,7 @@ object LiquidGlass {
                                 )
                         }
                         val value = mutableStateOf(read())
-                        LiquidGlassTune.start()
+                        LiquidGlassTune.start(context.applicationContext)
                         val observer =
                             object : ContentObserver(Handler(Looper.getMainLooper())) {
                                 override fun onChange(selfChange: Boolean) {
@@ -573,9 +573,78 @@ object LiquidGlassTune {
             }
         }
 
-    internal fun start() {
+    internal fun start(context: Context) {
         handler.removeCallbacks(poll)
         handler.post(poll)
+        if (userResolver != null) return
+        val resolver = context.contentResolver
+        userResolver = resolver
+        readUser(resolver)
+        val observer =
+            object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean) {
+                    readUser(resolver)
+                    generation.value++
+                }
+            }
+        for (key in QS_KEYS) {
+            resolver.registerContentObserver(
+                Settings.Secure.getUriFor(key),
+                false,
+                observer,
+                UserHandle.USER_ALL,
+            )
+        }
+    }
+
+    // The QS look set on Penguin Laboratory's Liquid Glass page, laid over the tuned defaults.
+    const val QS_BLUR = "penguin_liquid_glass_qs_blur"
+    const val QS_TINT = "penguin_liquid_glass_qs_tint"
+    const val QS_FROST = "penguin_liquid_glass_qs_frost"
+    const val QS_HIGHLIGHT = "penguin_liquid_glass_qs_highlight"
+    const val QS_DIM = "penguin_liquid_glass_qs_dim"
+    private val QS_KEYS = listOf(QS_BLUR, QS_TINT, QS_FROST, QS_HIGHLIGHT, QS_DIM)
+
+    private val BLUR_NAMES = setOf("tile_blur", "tile_blur_cos", "cos_blur", "cos_panel_blur")
+    private val HIGHLIGHT_NAMES =
+        setOf(
+            "rim_tl", "rim_tl_mid", "rim_mid", "rim_br_mid", "rim_br",
+            "glow_tl", "glow_tl_mid", "glow_mid", "glow_br_mid", "glow_br",
+            "sheen", "view_rim", "view_glow",
+        )
+
+    private var userResolver: android.content.ContentResolver? = null
+    @Volatile private var user: Map<String, Int> = emptyMap()
+
+    private fun readUser(resolver: android.content.ContentResolver) {
+        user =
+            QS_KEYS.associateWith {
+                Settings.Secure.getIntForUser(
+                    resolver,
+                    it,
+                    if (it == QS_TINT) 0 else 100,
+                    UserHandle.USER_CURRENT,
+                )
+            }
+    }
+
+    private fun userScale(key: String): Float = (user[key] ?: 100).coerceIn(0, 200) / 100f
+
+    private fun scaleAlpha(color: Int, scale: Float): Int {
+        val a = ((color ushr 24) * scale).toInt().coerceIn(0, 255)
+        return (a shl 24) or (color and 0xFFFFFF)
+    }
+
+    /** Mixes [color] towards white for a positive tint and black for a negative one. */
+    private fun tint(color: Int, amount: Float): Int {
+        if (amount == 0f) return color
+        val target = if (amount > 0f) 255 else 0
+        val t = kotlin.math.abs(amount)
+        fun mix(c: Int) = (c + (target - c) * t).toInt().coerceIn(0, 255)
+        val a = color ushr 24
+        val alpha = (a + (255 - a) * t * 0.35f).toInt().coerceIn(0, 255)
+        return (alpha shl 24) or (mix((color shr 16) and 0xFF) shl 16) or
+            (mix((color shr 8) and 0xFF) shl 8) or mix(color and 0xFF)
     }
 
     val tag: String
@@ -586,12 +655,25 @@ object LiquidGlassTune {
     @JvmStatic
     fun f(name: String, default: Float): Float =
         values.getOrPut(name) { SystemProperties.get("debug.lg.$name").toFloatOrNull() ?: Float.NaN }
-            .let { if (it.isNaN()) default else it }
+            .let { if (it.isNaN()) default else it } *
+            when (name) {
+                in BLUR_NAMES -> userScale(QS_BLUR)
+                in HIGHLIGHT_NAMES -> userScale(QS_HIGHLIGHT)
+                else -> 1f
+            }
 
     @JvmStatic
-    fun color(name: String, default: Int): Int =
-        SystemProperties.get("debug.lg.$name").removePrefix("0x").removePrefix("#")
-            .toLongOrNull(16)?.toInt() ?: default
+    fun color(name: String, default: Int): Int {
+        val tuned =
+            SystemProperties.get("debug.lg.$name").removePrefix("0x").removePrefix("#")
+                .toLongOrNull(16)?.toInt() ?: default
+        return when (name) {
+            "surface", "control" ->
+                tint(scaleAlpha(tuned, userScale(QS_FROST)), (user[QS_TINT] ?: 0).coerceIn(-100, 100) / 100f)
+            "dim", "scrim", "panel" -> scaleAlpha(tuned, userScale(QS_DIM))
+            else -> tuned
+        }
+    }
 }
 
 val liquidGlassOn: Boolean
