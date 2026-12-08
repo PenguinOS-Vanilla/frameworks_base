@@ -60,6 +60,7 @@ final class ComposeTabBar {
     private final boolean mFloat;
     private int mShift;
     private int mOriginalHeight;
+    private int mBaseHeight;
     private boolean mOwned;
     private int mSelected = -1;
     private final LiquidMotion mMotion = new LiquidMotion(78f / 56f, () -> mMask.invalidateSelf());
@@ -77,11 +78,20 @@ final class ComposeTabBar {
             mHost.getOverlay().add(mMask);
         }
         mMotion.setMax(Math.max(tabIds.length - 1, 0));
+        int shift = mHost != null ? mHost.getHeight() - (view.getTop() + bar.top) : 0;
+        // Floating grows the host by the bar height so the app lays the bar out below the
+        // screen. Only do it when the bar sits at the bottom of a host that fills its parent;
+        // a host that wraps its content would grow again on every layout.
         mFloat = floatOver && mHost != null && mHost.getLayoutParams() != null
-                && mHost.getParent() instanceof ViewGroup;
+                && mHost.getParent() instanceof ViewGroup parent
+                && mHost.getLayoutParams().height != ViewGroup.LayoutParams.WRAP_CONTENT
+                && parent.getLayoutParams() != null
+                && parent.getLayoutParams().height != ViewGroup.LayoutParams.WRAP_CONTENT
+                && shift > 0 && shift <= bar.height() + 200 * mDensity;
         if (mFloat) {
-            mShift = mHost.getHeight() - (view.getTop() + bar.top);
+            mShift = shift;
             mOriginalHeight = mHost.getLayoutParams().height;
+            mBaseHeight = mHost.getHeight();
             setHeight(mHost.getHeight() + mShift);
         }
     }
@@ -145,9 +155,25 @@ final class ComposeTabBar {
         if (provider == null) return false;
         AccessibilityNodeInfo node = provider.createAccessibilityNodeInfo(mBarId);
         if (node == null || (!mFloat && !node.isVisibleToUser())) return false;
+        // The app may have rebuilt its layout: give up unless the node is still a tab bar.
+        Rect live = boundsInView(mView, node);
+        if (live.height() > 160 * mDensity || live.width() < mView.getWidth() * 0.9f) {
+            return false;
+        }
         if (mFloat) {
             int base = ((ViewGroup) mHost.getParent()).getHeight() - mHost.getTop();
-            if (base > 0) setHeight(base + mShift);
+            View root = mHost.getRootView();
+            if (root != null && root.getHeight() > 0) {
+                mHost.getLocationInWindow(sLocation);
+                base = Math.min(base, root.getHeight() - sLocation[1]);
+            }
+            // Never grow past the window: that is the feedback of a parent that follows us.
+            if (base > 0 && base <= mBaseHeight + 4 * mShift) {
+                mBaseHeight = base;
+                setHeight(base + mShift);
+            } else if (base > 0) {
+                return false;
+            }
         }
         if (mFloat) updateSelection(provider);
         Rect bar = mFloat ? mBar : boundsInView(mView, node);

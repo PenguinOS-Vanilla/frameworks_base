@@ -22,6 +22,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.widget.Checkable;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -167,8 +168,21 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
         if (w == 0 || h == 0) return;
         float contentTop = mBar.getPaddingTop();
         float contentBottom = h - mBar.getPaddingBottom();
+        // Apps that draw edge to edge often extend the bar under the navigation bar without
+        // padding it; keep the capsule above the gesture area.
+        contentBottom = Math.min(contentBottom, h - navigationOverlap(h));
+        if (contentBottom - contentTop < dp(40f)) {
+            contentTop = mBar.getPaddingTop();
+            contentBottom = h - mBar.getPaddingBottom();
+        }
         float height = Math.min(dp(HEIGHT_DP), contentBottom - contentTop);
+        // Centre on the icons and labels, not on the bar, which may hold spacers or insets.
+        mItems = findItems(mBar);
         float cy = (contentTop + contentBottom) / 2f;
+        if (mItems != null && tabContentSpan(mItems, mSpan)) {
+            cy = Math.max(contentTop + height / 2f,
+                    Math.min(contentBottom - height / 2f, mSpan.centerY()));
+        }
         float side = dp(SIDE_MARGIN_DP);
         mCapsule.set(side, cy - height / 2f, w - side, cy + height / 2f);
 
@@ -184,7 +198,6 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
                             mStyle.wash(mDark))
                     .applyTo(mBar);
         }
-        mItems = findItems(mBar);
         int inset = Math.round(dp(SIDE_MARGIN_DP + INNER_PADDING_DP));
         if (mItems == mBar) {
             if (mBar.getPaddingStart() < inset) mAddedPadding = 0;
@@ -195,6 +208,58 @@ final class LiquidTabBar implements ViewTreeObserver.OnPreDrawListener,
         collectTabParts();
         updateSelection(mSelected >= 0);
         recolorTabs();
+    }
+
+    private final RectF mSpan = new RectF();
+    private boolean mSpanFound;
+    private final int[] mWindowLocation = new int[2];
+
+    /** How far the bar reaches into the navigation bar or gesture area at the bottom. */
+    private int navigationOverlap(int height) {
+        WindowInsets insets = mBar.getRootWindowInsets();
+        View root = mBar.getRootView();
+        if (insets == null || root == null || root.getHeight() == 0) return 0;
+        int bottom = insets.getInsets(WindowInsets.Type.navigationBars()
+                | WindowInsets.Type.mandatorySystemGestures()).bottom;
+        if (bottom <= 0) return 0;
+        mBar.getLocationInWindow(mWindowLocation);
+        int overlap = mWindowLocation[1] + height - (root.getHeight() - bottom);
+        return Math.max(0, Math.min(overlap, height));
+    }
+
+    /** The vertical span of the visible icons and labels in the tabs, in bar coordinates. */
+    private boolean tabContentSpan(ViewGroup items, RectF out) {
+        out.setEmpty();
+        mSpanFound = false;
+        for (int i = 0; i < items.getChildCount(); i++) {
+            View child = items.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE) addContent(child, out, 0);
+        }
+        return mSpanFound;
+    }
+
+    private void addContent(View v, RectF out, int depth) {
+        if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0 || v.getHeight() == 0) return;
+        boolean leaf = v instanceof ImageView
+                || (v instanceof TextView t && t.getText() != null && t.length() > 0);
+        if (leaf) {
+            mTmp.set(0, 0, v.getWidth(), v.getHeight());
+            try {
+                mBar.offsetDescendantRectToMyCoords(v, mTmp);
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+            if (!mSpanFound) {
+                mSpanFound = true;
+                out.set(mTmp);
+            } else {
+                out.union(mTmp.left, mTmp.top, mTmp.right, mTmp.bottom);
+            }
+            return;
+        }
+        if (depth < 6 && v instanceof ViewGroup g) {
+            for (int i = 0; i < g.getChildCount(); i++) addContent(g.getChildAt(i), out, depth + 1);
+        }
     }
 
     private void collectTabParts() {
