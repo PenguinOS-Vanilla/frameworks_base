@@ -83,6 +83,8 @@ object LiquidGlass {
     private const val SETTING = "penguin_liquid_glass"
     private const val STYLE_SETTING = "penguin_liquid_glass_style"
     private const val DUAL_TONE_SETTING = "penguin_liquid_glass_dual_tone"
+    /** Penguin Laboratory's switch for glass in the shade; off keeps the plain blur there. */
+    const val SHADE_SETTING = "penguin_liquid_glass_shade"
 
     private var state: State<Boolean>? = null
     private var cosState: State<Boolean>? = null
@@ -158,6 +160,12 @@ object LiquidGlass {
                         val read = {
                             Settings.Secure.getIntForUser(resolver, SETTING, 0, UserHandle.USER_CURRENT) !=
                                 0 &&
+                                Settings.Secure.getIntForUser(
+                                    resolver,
+                                    SHADE_SETTING,
+                                    1,
+                                    UserHandle.USER_CURRENT,
+                                ) != 0 &&
                                 com.android.systemui.penguin.ShadeBlur.isOn(
                                     context.applicationContext
                                 )
@@ -170,7 +178,8 @@ object LiquidGlass {
                                     value.value = read()
                                 }
                             }
-                        for (key in listOf(SETTING, com.android.systemui.penguin.ShadeBlur.KEY)) {
+                        for (key in
+                            listOf(SETTING, SHADE_SETTING, com.android.systemui.penguin.ShadeBlur.KEY)) {
                             resolver.registerContentObserver(
                                 Settings.Secure.getUriFor(key),
                                 false,

@@ -479,16 +479,17 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                     }
                 },
                 UserHandle.USER_ALL);
-        mContext.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor("penguin_liquid_glass"),
-                false,
-                new ContentObserver(mHandler) {
-                    @Override
-                    public void onChange(boolean selfChange) {
-                        mHandler.post(() -> handleShadeStyleChanged());
-                    }
-                },
-                UserHandle.USER_ALL);
+        final ContentObserver glassObserver = new ContentObserver(mHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                mHandler.post(() -> handleShadeStyleChanged());
+            }
+        };
+        for (String key : new String[] {"penguin_liquid_glass",
+                com.android.systemui.qs.shared.style.LiquidGlass.SHADE_SETTING}) {
+            mContext.getContentResolver().registerContentObserver(
+                    Settings.Secure.getUriFor(key), false, glassObserver, UserHandle.USER_ALL);
+        }
         final ContentObserver qsStyleObserver = new ContentObserver(mHandler) {
             @Override
             public void onChange(boolean selfChange) {

@@ -243,6 +243,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                     mColorUpdateLogger.logTriggerEvent("NSSLC.onViewAttachedToWindow()");
                     mConfigurationController.addCallback(mConfigurationListener);
                     for (String key : new String[] {"penguin_liquid_glass",
+                            com.android.systemui.qs.shared.style.LiquidGlass.SHADE_SETTING,
                             CosFeature.ALL, CosFeature.Shade.getKey()}) {
                         mView.getContext().getContentResolver().registerContentObserver(
                                 Settings.Secure.getUriFor(key), false, mGlassObserver,
