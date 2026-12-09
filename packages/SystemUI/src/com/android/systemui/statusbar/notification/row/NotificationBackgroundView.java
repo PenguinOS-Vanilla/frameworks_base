@@ -484,7 +484,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     private boolean isCosShade() {
-        return CosFeatures.isOn(getContext(), CosFeature.Shade);
+        return CosFeatures.isOn(getContext(), CosFeature.ShadeLook);
     }
 
     private boolean isLightTheme() {
@@ -527,7 +527,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private void updateCosMaterial() {
         mCosMaterial = 0;
         if (mBackgroundBlurDrawable == null) return;
-        if (CosFeatures.isOn(getContext(), CosFeature.Shade)) {
+        if (CosFeatures.isOn(getContext(), CosFeature.ShadeLook)) {
             final boolean dark = (getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
             mCosMaterial = mHeadsUpGlass ? (dark ? 9 : 10) : (dark ? 7 : 8);

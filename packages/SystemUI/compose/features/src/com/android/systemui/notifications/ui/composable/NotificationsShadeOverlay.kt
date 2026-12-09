@@ -176,7 +176,7 @@ constructor(
             alignmentOnWideScreens = viewModel.alignmentOnWideScreens,
             statusBarHeightPx = viewModel.statusBarHeightPx,
             enableTransparency = viewModel.isTransparencyEnabled,
-            cosPanel = rememberCosFeature(CosFeature.Shade),
+            cosPanel = rememberCosFeature(CosFeature.ShadeLook),
             // Without shade blur, the notifications sit on the AOSP dual tone over the panel.
             solidTone =
                 androidx.compose.ui.graphics.Color(

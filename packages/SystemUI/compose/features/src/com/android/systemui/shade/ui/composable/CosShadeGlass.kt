@@ -38,7 +38,7 @@ private val Shades = setOf<OverlayKey>(Overlays.NotificationsShade, Overlays.Qui
 
 @Composable
 fun CosShadeGlass(state: SceneTransitionLayoutState, launchingActivity: StateFlow<Boolean>) {
-    if (!rememberCosFeature(CosFeature.Shade)) return
+    if (!rememberCosFeature(CosFeature.ShadeLook)) return
     val dark = isSystemInDarkTheme()
     // Fade the glass out while an app launches from the shade, or the app shows blurred for a
     // frame.

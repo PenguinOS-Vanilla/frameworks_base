@@ -1343,7 +1343,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     @Override
     protected boolean blursAsHeadsUp() {
-        return mIsHeadsUp && isPinned() && CosFeatures.isOn(mContext, CosFeature.Shade);
+        return mIsHeadsUp && isPinned() && CosFeatures.isOn(mContext, CosFeature.ShadeLook);
     }
 
     @Override

@@ -156,7 +156,7 @@ object ShadeColors {
     /** Dual tone for Liquid Glass; the COS shade has its own card glass. */
     @JvmStatic
     private fun glassDualTone(context: Context): Boolean =
-        LiquidGlass.dualTone(context).value && !CosFeatures.isOn(context, CosFeature.Shade)
+        LiquidGlass.dualTone(context).value && !CosFeatures.isOn(context, CosFeature.ShadeLook)
 
     @JvmStatic
     private fun shadePanelStandard(context: Context): Int {

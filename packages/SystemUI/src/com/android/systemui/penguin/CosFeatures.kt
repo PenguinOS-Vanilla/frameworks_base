@@ -21,6 +21,8 @@ enum class CosFeature(val key: String, val defaultOn: Boolean = false) {
     AppMotion("penguin_cos_app_motion", defaultOn = true),
     Recents("penguin_cos_recents"),
     Shade("penguin_cos_shade"),
+    // The COS glass and card look; Shade itself is only the pull-down, close and switch motion.
+    ShadeLook("penguin_cos_shade_look"),
     QuickSettings("penguin_cos_qs"),
     MediaLights("penguin_cos_media"),
     LockscreenMedia("penguin_cos_lockscreen_media"),

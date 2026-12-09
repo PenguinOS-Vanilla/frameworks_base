@@ -210,7 +210,7 @@ fun ContentScope.OverlayShade(
             // The COS backdrop behind both shades is the same glass, so neither dims it further;
             // otherwise a Quick Settings style without the COS panel darkens its shade alone.
             showBackgroundColor =
-                enableTransparency && !cosPanel && !rememberCosFeature(CosFeature.Shade),
+                enableTransparency && !cosPanel && !rememberCosFeature(CosFeature.ShadeLook),
             onClicked = onScrimClicked,
         )
 

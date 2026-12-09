@@ -275,7 +275,7 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
     private void applyCosExpandButtonColors() {
         // The shade's context, not the notification's, which is inflated with the app's theme.
         final Context context = mRow.getContext();
-        if (mExpandButton == null || !CosFeatures.isOn(context, CosFeature.Shade)) {
+        if (mExpandButton == null || !CosFeatures.isOn(context, CosFeature.ShadeLook)) {
             return;
         }
         final boolean dark = (context.getResources().getConfiguration().uiMode
