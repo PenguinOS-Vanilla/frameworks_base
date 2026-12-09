@@ -34,6 +34,9 @@ import android.view.SurfaceControl
 import android.view.SyncRtSurfaceTransactionApplier
 import android.view.ViewRootImpl
 import androidx.annotation.VisibleForTesting
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.android.systemui.Dumpable
 import com.android.systemui.Flags
 import com.android.systemui.dagger.SysUISingleton
@@ -77,7 +80,15 @@ constructor(
     private var persistentEarlyWakeupRequired = false
 
     /** Custom blur radius percentage (0-200%, 100% = system default) */
-    private var customBlurPercentage = 100 // 100% = system default
+    private var customBlurPercentage by mutableIntStateOf(100) // 100% = system default
+
+    /** The shade's full blur radius in pixels after the user's blur intensity. */
+    val shadeBlurRadius: Float
+        get() = maxBlurRadius * customBlurPercentage / 100f
+
+    /** The user's blur intensity, 0-200 with 100 the system default. */
+    val blurPercentage: Int
+        get() = customBlurPercentage
 
     init {
         dumpManager.registerDumpable(this)
