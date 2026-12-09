@@ -48,6 +48,7 @@ import com.android.systemui.statusbar.notification.row.ExpandableView
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -147,7 +148,7 @@ private class SwipeToExpandNotificationNode(
     var distanceThresholdPx: Float,
 ) : DelegatingNode(), PointerInputModifierNode {
 
-    private var animating: Boolean = false
+    private var finishJob: Job? = null
 
     private val pointerInputNode =
         delegate(SuspendingPointerInputModifierNode { swipeToExpandPointerInput() })
@@ -197,9 +198,12 @@ private class SwipeToExpandNotificationNode(
             velocityTracker.addPointerInputChange(down)
             debugLog { "DOWN at ${down.position}" }
 
-            if (animating) {
-                debugLog { "Still animating.." }
-                return@awaitEachGesture
+            // A new drag takes over from one still settling. The settle includes the overscroll
+            // spring, which the split shade does not draw, so waiting for it dropped drags there
+            // with nothing on screen to explain it.
+            finishJob?.let {
+                debugLog { "Cancelling the previous settle.." }
+                it.cancel()
             }
 
             if (!allowStartGestureCallback()) {
@@ -296,11 +300,9 @@ private class SwipeToExpandNotificationNode(
             if (isExpanding) {
                 val initialVelocity = velocityTracker.calculateVelocity().y
                 debugLog { "STOP expanding with velocity:$initialVelocity" }
-                animating = true
                 // Scope of the Node, which outlives the individual awaitEachGesture iterations,
                 // and is tied to the lifecycle of the Node. Cancelled when the Node is detached.
-                coroutineScope.launch {
-                    try {
+                finishJob = coroutineScope.launch {
                         finishExpansion(
                             view = targetView,
                             callback = callback,
@@ -312,9 +314,6 @@ private class SwipeToExpandNotificationNode(
                             velocityThresholdPx = velocityThresholdPx,
                             distanceThresholdPx = distanceThresholdPx,
                         )
-                    } finally {
-                        animating = false
-                    }
                 }
                 isExpanding = false
             }
