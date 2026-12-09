@@ -113,6 +113,8 @@ public final class BackgroundBlurDrawable extends Drawable {
 
     @Override
     public void draw(@NonNull Canvas canvas) {
+        // Changes made while the tree draws missed this frame's pre-draw snapshot.
+        mAggregator.publishDrawTimeUpdates();
         if (mRectPath.isEmpty() || !isVisible() || getAlpha() == 0) {
             return;
         }
@@ -367,16 +369,7 @@ public final class BackgroundBlurDrawable extends Drawable {
                 final boolean hasUiUpdates = hasUpdates();
 
                 if (hasUiUpdates || hasRegions()) {
-                    final BlurRegion[] blurRegionsForNextFrame = getBlurRegionsCopyForRT();
-
-                    mViewRoot.registerRtFrameCallback(frame -> {
-                        synchronized (mRtLock) {
-                            mLastFrameNumber = frame;
-                            mLastFrameBlurRegions = blurRegionsForNextFrame;
-                            handleDispatchBlurTransactionLocked(
-                                    frame, blurRegionsForNextFrame, hasUiUpdates);
-                        }
-                    });
+                    registerFrameCallback(hasUiUpdates);
                 }
                 if (!hasRegions() && mViewRoot.getView() != null) {
                     mViewRoot.getView().getViewTreeObserver()
@@ -387,6 +380,31 @@ public final class BackgroundBlurDrawable extends Drawable {
             };
 
             mViewRoot.getView().getViewTreeObserver().addOnPreDrawListener(mOnPreDrawListener);
+        }
+
+        /**
+         * Publishes drawables added, removed or changed during the draw pass. The frame callbacks
+         * registered while the tree draws still belong to this frame and run in order, so this
+         * later snapshot replaces the one taken before the draw.
+         */
+        @UiThread
+        void publishDrawTimeUpdates() {
+            if (mHasUiUpdates) {
+                registerFrameCallback(true);
+            }
+        }
+
+        @UiThread
+        private void registerFrameCallback(boolean hasUiUpdates) {
+            final BlurRegion[] blurRegionsForNextFrame = getBlurRegionsCopyForRT();
+            mViewRoot.registerRtFrameCallback(frame -> {
+                synchronized (mRtLock) {
+                    mLastFrameNumber = frame;
+                    mLastFrameBlurRegions = blurRegionsForNextFrame;
+                    handleDispatchBlurTransactionLocked(
+                            frame, blurRegionsForNextFrame, hasUiUpdates);
+                }
+            });
         }
 
         // Called from a thread pool
