@@ -1143,12 +1143,18 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                 }
                 val alpha = fade().coerceIn(0f, 1f)
                 if (!allowed() || alpha < 0.01f || shown.width < 1f || shown.height < 1f) {
-                    drawable[0]?.setVisible(false, false)
+                    drawable[0]?.let { blur ->
+                        blur.setVisible(false, false)
+                        drawIntoCanvas { blur.draw(it.nativeCanvas) }
+                    }
                     return@onDrawBehind
                 }
                 shown = clippedCorners(corner, shown, size, rimRadii)
                 if (overArt) {
-                    drawable[0]?.setVisible(false, false)
+                    drawable[0]?.let { blur ->
+                        blur.setVisible(false, false)
+                        drawIntoCanvas { blur.draw(it.nativeCanvas) }
+                    }
                     overArtPath.reset()
                     overArtPath.addRoundRect(
                         androidx.compose.ui.geometry.RoundRect(
