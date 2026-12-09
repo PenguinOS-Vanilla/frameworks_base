@@ -94,27 +94,7 @@ constructor(
         if (ratio == 0f) {
             return 0f
         }
-        
-        // Apply custom blur percentage to system radius
-        val effectiveMinRadius: Float
-        val effectiveMaxRadius: Float
-        
-        if (customBlurPercentage == 100) {
-            // Use system defaults (100%)
-            effectiveMinRadius = minBlurRadius
-            effectiveMaxRadius = maxBlurRadius
-        } else if (customBlurPercentage == 0) {
-            // No blur (0%)
-            return 0f
-        } else {
-            // Apply percentage scaling to system values
-            val systemMin = minBlurRadius * (customBlurPercentage / 100f)
-            val systemMax = maxBlurRadius * (customBlurPercentage / 100f)
-            effectiveMinRadius = systemMin.coerceAtLeast(1f)
-            effectiveMaxRadius = systemMax.coerceAtLeast(1f)
-        }
-        
-        return MathUtils.lerp(effectiveMinRadius, effectiveMaxRadius, ratio)
+        return MathUtils.lerp(minBlurRadius, maxBlurRadius, ratio)
     }
 
     /**
@@ -164,17 +144,24 @@ constructor(
      * @param opaque if surface is opaque, regardless or having blurs or no.
      * @param scale blur scale effect relative to 1.0
      */
-    fun applyBlur(viewRootImpl: ViewRootImpl?, radius: Int, opaque: Boolean, scale: Float = 1.0f) {
+    fun applyBlur(
+        viewRootImpl: ViewRootImpl?,
+        radius: Int,
+        opaque: Boolean,
+        scale: Float = 1.0f,
+    ) {
         if (viewRootImpl == null || !viewRootImpl.surfaceControl.isValid) {
             return
         }
+        // The shade, QS and bouncer all land here, so the blur intensity applies to each.
+        val blurRadius = radius * customBlurPercentage / 100
         updateTransactionApplier(viewRootImpl)
         val builder =
             SyncRtSurfaceTransactionApplier.SurfaceParams.Builder(viewRootImpl.surfaceControl)
-        if (shouldBlur(radius)) {
-            builder.withBackgroundBlurRadius(radius)
+        if (shouldBlur(blurRadius)) {
+            builder.withBackgroundBlurRadius(blurRadius)
             builder.withBackgroundBlurScale(scale)
-            if (lastAppliedBlur == 0 && radius != 0) {
+            if (lastAppliedBlur == 0 && blurRadius != 0) {
                 Trace.instantForTrack(TRACE_TAG_APP, TRACK_NAME, "notifyRendererForGpuLoadUp")
                 viewRootImpl.notifyRendererForGpuLoadUp("applyBlur")
 
@@ -185,12 +172,12 @@ constructor(
             if (
                 earlyWakeupEnabled &&
                     lastAppliedBlur != 0 &&
-                    radius == 0 &&
+                    blurRadius == 0 &&
                     !persistentEarlyWakeupRequired
             ) {
                 earlyWakeupEndNextFrame(builder, APPLY_BLUR_TRACE_NAME)
             }
-            lastAppliedBlur = radius
+            lastAppliedBlur = blurRadius
         }
         builder.withOpaque(opaque)
         transactionApplier.scheduleApply(builder.build())
