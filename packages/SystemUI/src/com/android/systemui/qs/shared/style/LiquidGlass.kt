@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.SystemProperties
 import android.os.UserHandle
 import android.provider.Settings
+import android.view.ViewTreeObserver
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
@@ -33,7 +34,9 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
@@ -1065,8 +1068,7 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
     SideEffect { if (radius <= 0) drawable[0]?.setVisible(false, false) }
     DisposableEffect(view) { onDispose { drawable[0]?.setVisible(false, false) } }
     if (radius <= 0) return this
-    val visible = remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    val originY = remember { mutableStateOf(0f) }
+    val visible = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val fade = LocalGlassBlurAlpha.current
     val clipBottom = LocalGlassClipBottom.current
     val clipTop = LocalGlassClipTop.current
@@ -1086,39 +1088,84 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                 else blur.setAlpha((alpha * 255).toInt())
             }
     }
+    fun visibleBounds(): androidx.compose.ui.geometry.Rect {
+        val coordinates = placed[0]
+        if (coordinates == null || !coordinates.isAttached) {
+            return androidx.compose.ui.geometry.Rect.Zero
+        }
+        val clipped = coordinates.boundsInWindow()
+        if (clipped.isEmpty) return androidx.compose.ui.geometry.Rect.Zero
+        val size = coordinates.size.toSize()
+        val origin = coordinates.positionInWindow()
+        // The far corner goes through the same transform, so a pressed (scaled) tile keeps
+        // its glass under its whole outline instead of only its unscaled size.
+        val far =
+            coordinates.localToWindow(
+                Offset(size.width, size.height)
+            )
+        if (far.x <= origin.x || far.y <= origin.y) {
+            return androidx.compose.ui.geometry.Rect.Zero
+        }
+        val windowHeight = view.rootView.height.toFloat()
+        // Only the vertical clip matters (a tile scrolled out of the panel must not blur
+        // outside it). Sideways, the bounds of the layouts around a tile do not clip what it
+        // draws: rows bowing past them in the Lunaris panel switch keep their whole glass
+        // instead of a cut-off pill. A carousel card clipped to a thumbnail asks for its
+        // sideways clip too, or its blur covers the full card width past the carousel.
+        val left = if (clipSideways) clipped.left else origin.x
+        val top =
+            if (!clipTop || clipped.top <= 0.5f) minOf(clipped.top, origin.y) else clipped.top
+        val right = if (clipSideways) clipped.right else far.x
+        val bottom =
+            if (clipped.bottom >= windowHeight - 0.5f) {
+                maxOf(clipped.bottom, far.y)
+            } else {
+                clipped.bottom
+            }
+        val topLeft = coordinates.windowToLocal(Offset(left, top))
+        val bottomRight = coordinates.windowToLocal(Offset(right, minOf(bottom, clipBottom())))
+        var shown =
+            androidx.compose.ui.geometry.Rect(topLeft, bottomRight)
+                .intersect(androidx.compose.ui.geometry.Rect(Offset.Zero, size))
+        clipWindow()?.let { window ->
+            shown =
+                shown.intersect(
+                    androidx.compose.ui.geometry.Rect(
+                        coordinates.windowToLocal(window.topLeft),
+                        coordinates.windowToLocal(window.bottomRight),
+                    )
+                )
+        }
+        if (shown.isEmpty) return androidx.compose.ui.geometry.Rect.Zero
+        // Snap in physical pixels, including when an ancestor scales the tile.
+        val pixel = coordinates.windowToLocal(origin + Offset(1f, 1f))
+        return shown.copy(
+            left = if (shown.left <= pixel.x) 0f else shown.left,
+            top = if (shown.top <= pixel.y) 0f else shown.top,
+            right = if (size.width - shown.right <= pixel.x) size.width else shown.right,
+            bottom = if (size.height - shown.bottom <= pixel.y) size.height else shown.bottom,
+        )
+    }
+    val currentBounds by rememberUpdatedState(::visibleBounds)
+    DisposableEffect(view) {
+        val observer = view.viewTreeObserver
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            val next = currentBounds()
+            if (visible.value != next) {
+                // Apply before recording this frame, even if Compose would replay a cached layer.
+                Snapshot.withMutableSnapshot { visible.value = next }
+            }
+            true
+        }
+        observer.addOnPreDrawListener(listener)
+        onDispose {
+            if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+            else view.viewTreeObserver.removeOnPreDrawListener(listener)
+        }
+    }
     return onGloballyPositioned { coordinates ->
             placed[0] = coordinates
-            val clipped = coordinates.boundsInWindow()
-            val origin = coordinates.positionInWindow()
-            // The far corner goes through the same transform, so a pressed (scaled) tile keeps
-            // its glass under its whole outline instead of only its unscaled size.
-            val far =
-                coordinates.localToWindow(
-                    Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat())
-                )
-            originY.value = origin.y
-            val windowWidth = view.rootView.width.toFloat()
-            val windowHeight = view.rootView.height.toFloat()
-            // Only the vertical clip matters (a tile scrolled out of the panel must not blur
-            // outside it). Sideways, the bounds of the layouts around a tile do not clip what it
-            // draws: rows bowing past them in the Lunaris panel switch keep their whole glass
-            // instead of a cut-off pill. A carousel card clipped to a thumbnail asks for its
-            // sideways clip too, or its blur covers the full card width past the carousel.
-            val left = if (clipSideways) clipped.left else origin.x
-            val top =
-                if (!clipTop || clipped.top <= 0.5f) minOf(clipped.top, origin.y) else clipped.top
-            val right = if (clipSideways) clipped.right else far.x
-            val bottom =
-                if (clipped.bottom >= windowHeight - 0.5f) {
-                    maxOf(clipped.bottom, far.y)
-                } else {
-                    clipped.bottom
-                }
-            val topLeft = coordinates.windowToLocal(Offset(left, top))
-            val bottomRight = coordinates.windowToLocal(Offset(right, bottom))
-            visible.value =
-                androidx.compose.ui.geometry.Rect(topLeft, bottomRight)
-                    .intersect(androidx.compose.ui.geometry.Rect(Offset.Zero, coordinates.size.toSize()))
+            visible.value = currentBounds()
         }
         .drawWithCache {
             // The outline depends on geometry, density and layout direction, not shade alpha.
@@ -1128,19 +1175,9 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                     else -> 0f
                 }
             onDrawBehind {
-                val full = visible.value ?: androidx.compose.ui.geometry.Rect(Offset.Zero, size)
-                var shown = full.copy(bottom = minOf(full.bottom, clipBottom() - originY.value))
-                val window = clipWindow()
-                val coordinates = placed[0]
-                if (window != null && coordinates != null && coordinates.isAttached) {
-                    shown =
-                        shown.intersect(
-                            androidx.compose.ui.geometry.Rect(
-                                coordinates.windowToLocal(window.topLeft),
-                                coordinates.windowToLocal(window.bottomRight),
-                            )
-                        )
-                }
+                // Observe pre-draw invalidation and read animated clip limits in the draw phase.
+                visible.value
+                var shown = currentBounds()
                 val alpha = fade().coerceIn(0f, 1f)
                 if (!allowed() || alpha < 0.01f || shown.width < 1f || shown.height < 1f) {
                     drawable[0]?.let { blur ->
