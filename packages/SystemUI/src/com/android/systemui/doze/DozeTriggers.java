@@ -881,6 +881,13 @@ public class DozeTriggers implements DozeMachine.Part {
         }
 
         @Override
+        public void onUdfpsPressWhileDozing() {
+            // The press animation draws in its own window: the display has to be on, but the
+            // lock screen stays hidden until the finger unlocks or is rejected.
+            requestPulse(DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS, true, null);
+        }
+
+        @Override
         public void onScreenOffTap(float screenX, float screenY) {
             onSingleTap(screenX, screenY);
         }

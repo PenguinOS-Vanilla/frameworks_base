@@ -233,6 +233,14 @@ public final class DozeServiceHost implements DozeHost {
         }
     }
 
+    /** Penguin: a finger on the under-display sensor while dozing. */
+    public void fireUdfpsPressWhileDozing() {
+        Assert.isMainThread();
+        for (Callback callback : mCallbacks) {
+            callback.onUdfpsPressWhileDozing();
+        }
+    }
+
     /** Penguin: a tap on the fingerprint icon only AOD, to run the screen-off tap action. */
     public void fireScreenOffTap(float screenX, float screenY) {
         Assert.isMainThread();

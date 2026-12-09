@@ -140,6 +140,9 @@ public interface DozeHost {
          */
         default void onSideFingerprintAcquisitionStarted() {}
 
+        /** Penguin: a finger on the under-display sensor while dozing wants the display on. */
+        default void onUdfpsPressWhileDozing() {}
+
         /** Penguin: a single tap while only the fingerprint icon shows. */
         default void onScreenOffTap(float screenX, float screenY) {}
 

@@ -1409,7 +1409,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             if (mUdfpsAnimation.isAnimationEnabled() && mStatusBarStateController.isDozing()) {
                 // AOD holds the display in DOZE_SUSPEND, which shows no new frames: pulse so the
                 // animation is drawn.
-                mDozeServiceHost.get().fireSideFpsAcquisitionStarted();
+                mDozeServiceHost.get().fireUdfpsPressWhileDozing();
             }
             mUdfpsAnimation.show();
         }
