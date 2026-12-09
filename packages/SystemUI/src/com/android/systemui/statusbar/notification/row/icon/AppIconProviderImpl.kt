@@ -277,7 +277,7 @@ constructor(
         }
 
     /** Rounded square whose corner radius scales with its bounds. */
-    private class RoundedSquareDrawable(color: Int) : Drawable() {
+    private class RoundedSquareDrawable(private val color: Int) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
         private val rect = RectF()
 
@@ -297,6 +297,16 @@ constructor(
 
         @Deprecated("Deprecated in Java")
         override fun getOpacity() = PixelFormat.TRANSLUCENT
+
+        // Without it the ringed LayerDrawable has no constant state, and the status bar, which
+        // copies the icon through it, falls back to the circular launcher icon.
+        override fun getConstantState(): ConstantState = PlateState(color)
+
+        private class PlateState(private val color: Int) : ConstantState() {
+            override fun newDrawable(): Drawable = RoundedSquareDrawable(color)
+
+            override fun getChangingConfigurations() = 0
+        }
     }
 
     private fun iconOptions(userIconInfo: UserIconInfo): IconOptions {
