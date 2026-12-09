@@ -23,12 +23,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.drawable.LayerDrawable
 import android.os.UserHandle
 import android.provider.Settings
@@ -85,7 +80,7 @@ constructor(
                 UserHandle.USER_CURRENT,
             ) == 1
 
-    /** Penguin: app icon style, 0 = circle, 1 = ColorOS style icon inside a dark ring. */
+    /** Penguin: app icon style, 0 = circle, 1 = ColorOS rounded-square icon. */
     private fun iconStyle(): Int =
         Settings.System.getIntForUser(
             sysuiContext.contentResolver,
@@ -162,7 +157,6 @@ constructor(
     ): Drawable {
         val themed = shouldUseThemedIcons()
         val style = iconStyle()
-        // The ColorOS plate takes the theme's surface colour, so a light/dark switch rebuilds it.
         val night = sysuiContext.resources.configuration.isNightModeActive
         if (themed != lastStandardThemed || style != lastStandardStyle || night != lastStandardNight) {
             // Icons cached with the other appearance must not be reused.
@@ -175,7 +169,7 @@ constructor(
             packageName = packageName,
             userHandle = userHandle,
             drawableInstanceKey = instanceKey,
-            createDrawable = { it.createIconDrawable(themed = themed, ringed = style == 1) },
+            createDrawable = { it.createIconDrawable(themed = themed, cosShaped = style == 1) },
         ) {
             fetchAppIconBitmapInfo(
                 standardIconFactory,
@@ -215,27 +209,15 @@ constructor(
     private fun BitmapInfo.createIconDrawable(
         themed: Boolean,
         outlined: Boolean = false,
-        ringed: Boolean = false,
+        cosShaped: Boolean = false,
     ): Drawable {
         val icon =
             newIcon(
                     context = sysuiContext,
                     creationFlags = if (themed) BitmapInfo.FLAG_THEMED else 0,
-                    iconShape = if (ringed) cosIconShape else null,
+                    iconShape = if (cosShaped) cosIconShape else null,
                 )
                 .apply { isAnimationEnabled = false }
-
-        if (ringed) {
-            // ColorOS style: a rounded-square icon on a plate in the theme surface colour.
-            val ring =
-                RoundedSquareDrawable(
-                    sysuiContext.resources.getColor(R.color.materialColorSurfaceContainerLowest, null)
-                )
-            val ringedIcon = LayerDrawable(arrayOf(ring, icon))
-            val inset = (iconSize * RING_INSET_FRACTION).toInt()
-            ringedIcon.setLayerInset(1, inset, inset, inset, inset)
-            return ringedIcon
-        }
 
         if (outlined) {
             val outline =
@@ -276,39 +258,6 @@ constructor(
             return generateIconShape(size, path).also { cachedCosIconShape = it }
         }
 
-    /** Rounded square whose corner radius scales with its bounds. */
-    private class RoundedSquareDrawable(private val color: Int) : Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-        private val rect = RectF()
-
-        override fun draw(canvas: Canvas) {
-            rect.set(bounds)
-            val r = rect.width() * COS_CORNER_FRACTION
-            canvas.drawRoundRect(rect, r, r, paint)
-        }
-
-        override fun setAlpha(alpha: Int) {
-            paint.alpha = alpha
-        }
-
-        override fun setColorFilter(colorFilter: ColorFilter?) {
-            paint.colorFilter = colorFilter
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity() = PixelFormat.TRANSLUCENT
-
-        // Without it the ringed LayerDrawable has no constant state, and the status bar, which
-        // copies the icon through it, falls back to the circular launcher icon.
-        override fun getConstantState(): ConstantState = PlateState(color)
-
-        private class PlateState(private val color: Int) : ConstantState() {
-            override fun newDrawable(): Drawable = RoundedSquareDrawable(color)
-
-            override fun getChangingConfigurations() = 0
-        }
-    }
-
     private fun iconOptions(userIconInfo: UserIconInfo): IconOptions {
         return IconOptions().apply {
             setUser(userIconInfo)
@@ -342,7 +291,6 @@ constructor(
 }
 
 private const val ICON_STYLE_SETTING = "notification_app_icon_style"
-private const val RING_INSET_FRACTION = 0.14f
 
 // ColorOS 16/17 icon corner radius as a fraction of the icon size.
 private const val COS_CORNER_FRACTION = 0.3f
