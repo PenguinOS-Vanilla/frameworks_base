@@ -1030,6 +1030,13 @@ val LocalGlassBlurAlpha = compositionLocalOf<() -> Float> { { 1f } }
 
 val LocalGlassClipBottom = compositionLocalOf<() -> Float> { { Float.POSITIVE_INFINITY } }
 
+/**
+ * Whether the glass stops at the top of the layouts around it. Off for content a transition
+ * places above its parent, such as QQS sliding in with the shade: it still draws there, and
+ * the clipped bounds took the glass off its top row.
+ */
+val LocalGlassClipTop = compositionLocalOf { true }
+
 /** The part of the window the glass may blur, or null for no limit. */
 val LocalGlassClipWindow =
     compositionLocalOf<() -> androidx.compose.ui.geometry.Rect?> { { null } }
@@ -1039,7 +1046,7 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
     val view = LocalView.current
     val drawable = remember(view) { arrayOfNulls<BackgroundBlurDrawable>(1) }
     LiquidGlassTune.generation.value
-    val cosShade = rememberCosFeature(CosFeature.Shade)
+    val cosShade = rememberCosFeature(CosFeature.ShadeLook)
     val panelBlur = LiquidGlassTune.f("cos_panel_blur", 62.0f)
     val glassRadius =
         if (material >= 5) panelBlur.toInt()
@@ -1062,6 +1069,7 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
     val originY = remember { mutableStateOf(0f) }
     val fade = LocalGlassBlurAlpha.current
     val clipBottom = LocalGlassClipBottom.current
+    val clipTop = LocalGlassClipTop.current
     val clipWindow = LocalGlassClipWindow.current
     val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // The COS lockscreen draws its art in this window, over anything the compositor blurs behind
@@ -1097,7 +1105,8 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
             // instead of a cut-off pill. A carousel card clipped to a thumbnail asks for its
             // sideways clip too, or its blur covers the full card width past the carousel.
             val left = if (clipSideways) clipped.left else origin.x
-            val top = if (clipped.top <= 0.5f) minOf(clipped.top, origin.y) else clipped.top
+            val top =
+                if (!clipTop || clipped.top <= 0.5f) minOf(clipped.top, origin.y) else clipped.top
             val right = if (clipSideways) clipped.right else far.x
             val bottom =
                 if (clipped.bottom >= windowHeight - 0.5f) {
