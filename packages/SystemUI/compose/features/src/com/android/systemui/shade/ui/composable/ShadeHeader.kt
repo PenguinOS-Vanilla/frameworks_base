@@ -593,9 +593,10 @@ private fun ContentScope.ShadeStatusRowContent(
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         ShadeCarrierGroup(viewModel = viewModel)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            // The carrier group already shows each SIM's bars; don't repeat them here.
             StatusIcons(
                 viewModel = viewModel,
-                useExpandedFormat = false,
+                useExpandedFormat = true,
                 modifier = Modifier.padding(end = ShadeHeader.Dimensions.StatusIconsEndSpacing),
                 foregroundColor = ShadeHeader.Colors.textColor.toArgb(),
                 backgroundColor = Color.Transparent.toArgb(),
