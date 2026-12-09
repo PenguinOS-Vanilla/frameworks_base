@@ -1299,6 +1299,24 @@ private fun clippedCorners(
         out[7] = bottom * sy
         return shown
     }
+    if (shown.top <= size.height - r && shown.bottom >= r) {
+        // Cut above or below: keep each corner centred where the outline's corner is, only
+        // shorter. That stays inside the outline; fitting the cut-off curve bulged past the rim
+        // and read as square corners.
+        val top = (r - shown.top).coerceIn(0f, r)
+        val bottom = (r - (size.height - shown.bottom)).coerceIn(0f, r)
+        val topX = if (top > 0f) r else 0f
+        val bottomX = if (bottom > 0f) r else 0f
+        out[0] = topX
+        out[1] = top
+        out[2] = topX
+        out[3] = top
+        out[4] = bottomX
+        out[5] = bottom
+        out[6] = bottomX
+        out[7] = bottom
+        return shown.copy(left = 0f, right = size.width)
+    }
     // How far the outline is in from each side at height y.
     fun inset(y: Float): Float {
         val d =
