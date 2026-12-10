@@ -71,13 +71,7 @@ constructor(
 
             player?.ObserveSettings()
             val visible = viewModel.isMediaVisible && !viewModel.isDozing
-            SideEffect {
-                player?.setMediaVisible(visible)
-                player?.setDozing(viewModel.isDozing)
-            }
-            if (player?.isEnabled == true && viewModel.isMediaVisible && viewModel.isDozing) {
-                player.DozingMedia(viewModel.mediaViewModelFactory, viewModel.mediaUiBehavior)
-            }
+            SideEffect { player?.setMediaVisible(visible) }
             DisposableEffect(Unit) {
                 onDispose { DepthSubject.get()?.setMediaCardBounds(null) }
             }

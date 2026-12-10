@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import com.android.compose.animation.scene.ElementContentScope
 import com.android.compose.animation.scene.Key
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor
+import com.android.systemui.keyguard.ui.viewmodel.KeyguardMediaViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordanceViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordancesCombinedViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordancesCombinedViewModelModule.Companion.LOCKSCREEN_INSTANCE
@@ -81,6 +83,7 @@ constructor(
     private val quickAffordancesCombinedViewModel: KeyguardQuickAffordancesCombinedViewModel,
     player: Optional<LockscreenPlayer>,
     private val udfpsInteractor: DeviceEntryUdfpsInteractor,
+    private val mediaViewModelFactory: KeyguardMediaViewModel.Factory,
 ) : LockscreenElementProvider {
     private val player = player.orElse(null)
 
@@ -94,6 +97,9 @@ constructor(
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
             val viewModel = rememberViewModel("LockscreenLowerRegion") { viewModelFactory.create() }
+            // The media element is not part of every clock layout, the large clock on the ambient
+            // display included, so the now bar is fed from here.
+            if (player != null) NowBarSource(player)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(),
@@ -122,6 +128,17 @@ constructor(
                 }
 
                 ShortcutElement(Shortcuts.End, viewModel)
+            }
+        }
+
+        @Composable
+        private fun NowBarSource(player: LockscreenPlayer) {
+            val media =
+                rememberViewModel("LockscreenLowerRegionMedia") { mediaViewModelFactory.create() }
+            player.ObserveSettings()
+            SideEffect { player.setDozing(media.isDozing) }
+            if (player.isEnabled && media.isMediaVisible && media.isDozing) {
+                player.DozingMedia(media.mediaViewModelFactory, media.mediaUiBehavior)
             }
         }
 
