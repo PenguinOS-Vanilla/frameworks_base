@@ -339,7 +339,7 @@ object LiquidGlass {
         val w = kotlin.math.ceil(bounds.width()).toInt()
         val h = kotlin.math.ceil(bounds.height()).toInt()
         if (w <= 0 || h <= 0) return
-        val key = GlowKey(w, h, shape, strength, density, LiquidGlassTune.tag)
+        val key = GlowKey(w, h, shape, strength, density, LiquidGlassTune.generation.value)
         val glow =
             glowCache.get(key)
                 ?: renderGlow(path(), bounds, w, h, density, strength).also { glowCache.put(key, it) }
@@ -352,7 +352,8 @@ object LiquidGlass {
         val shape: Int,
         val strength: Float,
         val density: Float,
-        val tune: String,
+        // The user's Highlight setting scales the glow without changing the tuning tag.
+        val tune: Int,
     )
 
     private val glowCache =
