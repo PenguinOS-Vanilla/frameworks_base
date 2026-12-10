@@ -32,7 +32,6 @@ import android.os.UserManager;
 import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.text.TextUtils;
-import android.util.ArrayMap;
 import android.util.ArraySet;
 
 import androidx.annotation.WorkerThread;
@@ -78,7 +77,7 @@ public class TunerServiceImpl extends TunerService {
 
     private final Observer mObserver = new Observer();
     // Map of Uris we listen on to their settings keys.
-    private final ArrayMap<Uri, String> mListeningUris = new ArrayMap<>();
+    private final ConcurrentHashMap<Uri, String> mListeningUris = new ConcurrentHashMap<>();
     // Map of settings keys to the listener.
     private final ConcurrentHashMap<String, Set<Tunable>> mTunableLookup =
             new ConcurrentHashMap<>();
@@ -254,10 +253,7 @@ public class TunerServiceImpl extends TunerService {
     }
 
     private void addTunable(Tunable tunable, String key) {
-        if (!mTunableLookup.containsKey(key)) {
-            mTunableLookup.put(key, new ArraySet<Tunable>());
-        }
-        mTunableLookup.get(key).add(tunable);
+        mTunableLookup.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(tunable);
         if (LeakDetector.ENABLED) {
             mTunables.add(tunable);
             mLeakDetector.trackCollection(mTunables, "TunerService.mTunables");
@@ -270,8 +266,7 @@ public class TunerServiceImpl extends TunerService {
         } else {
             uri = Settings.Secure.getUriFor(key);
         }
-        if (!mListeningUris.containsKey(uri)) {
-            mListeningUris.put(uri, key);
+        if (mListeningUris.putIfAbsent(uri, key) == null) {
             mContentResolver.registerContentObserver(uri, false, mObserver, mCurrentUser);
         }
         // Send the first state.
@@ -301,6 +296,9 @@ public class TunerServiceImpl extends TunerService {
 
     private void reloadSetting(Uri uri) {
         String key = mListeningUris.get(uri);
+        if (key == null) {
+            return;
+        }
         Set<Tunable> tunables = mTunableLookup.get(key);
         if (tunables == null) {
             return;
