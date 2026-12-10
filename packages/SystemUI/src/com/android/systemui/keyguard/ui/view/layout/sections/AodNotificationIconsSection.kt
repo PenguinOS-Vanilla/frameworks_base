@@ -142,7 +142,7 @@ constructor(
         return Settings.System.getIntForUser(
             context.contentResolver,
             Settings.System.NOTIFICATION_ICONS_CENTER_ALIGNED,
-            0,
+            1,
             UserHandle.USER_CURRENT,
         ) == 1
     }

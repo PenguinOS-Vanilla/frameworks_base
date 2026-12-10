@@ -25,6 +25,15 @@ interface LockscreenPlayer {
 
     fun foldIntoNowBar() {}
 
+    /** How far the now bar covers the indication text it shows in place of, 0 to 1. */
+    val nowBarCover: Float
+
+    fun setDozing(dozing: Boolean)
+
+    /** Keeps the playing media for the now bar on the ambient display, where the card is hidden. */
+    @Composable
+    fun DozingMedia(viewModelFactory: MediaViewModel.Factory, behavior: MediaUiBehavior)
+
     @Composable fun ObserveSettings()
 
     fun setMediaVisible(visible: Boolean)

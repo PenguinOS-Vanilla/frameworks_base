@@ -44,8 +44,8 @@ import com.android.app.animation.Interpolators;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.SystemBarUtils;
 import com.android.systemui.penguin.LockscreenStack;
+import com.android.systemui.penguin.NowBarStack;
 import com.android.systemui.animation.ShadeInterpolation;
-import com.android.systemui.clocks.ClockStyle;
 import com.android.systemui.qs.shared.style.LiquidGlass;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -70,6 +70,9 @@ import com.android.systemui.statusbar.phone.NotificationIconContainer;
 import com.android.systemui.util.DumpUtilsKt;
 
 import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * A notification shelf view that is placed inside the notification scroller. It manages the
@@ -277,6 +280,10 @@ public class NotificationShelf extends ActivatableNotificationView {
                     || (mAmbientState.isOnKeyguard() && mDisableNotificationShelfOnKeyguard)
                     // The lock screen stack expanded in place scrolls instead.
                     || LockscreenStack.isExpanded();
+            publishPillKeys(algorithmState, viewState.hidden);
+            if (mAmbientState.isOnKeyguard() && NowBarStack.getFoldsPill()) {
+                viewState.hidden = true;
+            }
 
             final int indexOfFirstViewInShelf = algorithmState.visibleChildren.indexOf(
                     algorithmState.firstViewInShelf);
@@ -296,6 +303,7 @@ public class NotificationShelf extends ActivatableNotificationView {
             viewState.hidden = true;
             viewState.location = ExpandableViewState.LOCATION_GONE;
             viewState.hasItemsInStableShelf = false;
+            publishPillKeys(algorithmState, true);
         }
 
         final float stackBottom = SceneContainerFlag.isEnabled()
@@ -318,6 +326,29 @@ public class NotificationShelf extends ActivatableNotificationView {
             }
             viewState.setYTranslation(yTranslation, "NotificationShelf.updateState.visible");
         }
+    }
+
+    /** Tells the now bar which notifications the lock screen pill holds. */
+    private void publishPillKeys(StackScrollAlgorithm.StackScrollAlgorithmState algorithmState,
+            boolean hidden) {
+        if (hidden || !mAmbientState.isOnKeyguard() || algorithmState.firstViewInShelf == null) {
+            NowBarStack.setPillKeys(Collections.emptyList());
+            return;
+        }
+        List<String> keys = new ArrayList<>();
+        List<ExpandableView> children = algorithmState.visibleChildren;
+        for (int i = children.indexOf(algorithmState.firstViewInShelf); i >= 0
+                && i < children.size(); i++) {
+            if (children.get(i) instanceof ExpandableNotificationRow row) {
+                keys.add(row.getKey());
+                if (row.isSummaryWithChildren()) {
+                    for (ExpandableNotificationRow child : row.getAttachedChildren()) {
+                        keys.add(child.getKey());
+                    }
+                }
+            }
+        }
+        NowBarStack.setPillKeys(keys);
     }
 
     /**
@@ -350,9 +381,7 @@ public class NotificationShelf extends ActivatableNotificationView {
 
     private boolean isCentered() {
         return NotificationMinimalism.isEnabled() && SceneContainerFlag.isEnabled()
-                && ((mCentered && !isAlignedToEnd())
-                    || (mAmbientState != null && mAmbientState.isCurrentSceneLockscreen()
-                        && ClockStyle.showing() != null));
+                && mCentered && !isAlignedToEnd();
     }
 
     /** Sets whether a short lockscreen shelf is centered in the stack. */

@@ -98,6 +98,7 @@ import com.android.keyguard.BouncerPanelExpansionCalculator;
 import com.android.keyguard.KeyguardSliceView;
 import com.android.systemui.Dependency;
 import com.android.systemui.penguin.LockscreenStack;
+import com.android.systemui.penguin.NowBarStack;
 import com.android.systemui.qs.shared.style.GlassBackdrop;
 import com.android.systemui.qs.shared.style.LiquidGlass;
 import com.android.systemui.Dumpable;
@@ -780,6 +781,7 @@ public class NotificationStackScrollLayout
     public NotificationStackScrollLayout(Context context, AttributeSet attrs) {
         super(context, attrs, 0, 0);
         LockscreenStack.addRestackListener(this::updateRestack);
+        NowBarStack.addPillListener(this::requestChildrenUpdate);
         Resources res = getResources();
         mDebugLines = notificationDebugDrawing();
         mDebugRemoveAnimation = SPEW;

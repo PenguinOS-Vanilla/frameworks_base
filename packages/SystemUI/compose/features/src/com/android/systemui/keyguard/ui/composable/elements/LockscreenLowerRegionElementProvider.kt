@@ -31,15 +31,23 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.compose.animation.scene.Key
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordanceViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordancesCombinedViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordancesCombinedViewModelModule.Companion.LOCKSCREEN_INSTANCE
@@ -60,6 +68,8 @@ import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Named
 
+private val UdfpsGap = 12.dp
+
 @SysUISingleton
 /** Provides a combined element for lockscreen ui elements at the bottom of the screen. */
 class LockscreenLowerRegionElementProvider
@@ -70,6 +80,7 @@ constructor(
     @param:Named(LOCKSCREEN_INSTANCE)
     private val quickAffordancesCombinedViewModel: KeyguardQuickAffordancesCombinedViewModel,
     player: Optional<LockscreenPlayer>,
+    private val udfpsInteractor: DeviceEntryUdfpsInteractor,
 ) : LockscreenElementProvider {
     private val player = player.orElse(null)
 
@@ -93,24 +104,47 @@ constructor(
                     Modifier.weight(1f)
                         .wrapContentHeight(Alignment.CenterVertically, unbounded = true)
                 ) {
-                    val folded by remember {
-                        derivedStateOf { (player?.nowBarFraction ?: 0f) >= 0.5f }
+                    val covered by remember {
+                        derivedStateOf { (player?.nowBarCover ?: 0f) >= 1f }
                     }
-                    if (!folded) {
+                    if (!covered) {
                         Box(
-                            Modifier.graphicsLayer {
-                                alpha = 1f - ((player?.nowBarFraction ?: 0f) * 2f).coerceAtMost(1f)
-                            }
+                            Modifier.graphicsLayer { alpha = 1f - (player?.nowBarCover ?: 0f) }
                         ) {
                             LockscreenElement(IndicationArea)
                         }
-                    } else {
-                        player?.NowBar(Modifier.align(Alignment.Center))
                     }
+                    player?.NowBar(
+                        Modifier.align(Alignment.Center)
+                            .aboveUdfps()
+                            .burnInAware(isClock = false)
+                    )
                 }
 
                 ShortcutElement(Shortcuts.End, viewModel)
             }
+        }
+
+        /** Where the fingerprint sensor sits this low, the now bar goes above it. */
+        @Composable
+        private fun Modifier.aboveUdfps(): Modifier {
+            val sensor by udfpsInteractor.udfpsLocation.collectAsStateWithLifecycle(null)
+            val gap = with(LocalDensity.current) { UdfpsGap.toPx() }
+            var bounds by remember { mutableStateOf(Rect.Zero) }
+            return onGloballyPositioned { bounds = it.boundsInWindow() }
+                .graphicsLayer {
+                    val udfps = sensor ?: return@graphicsLayer
+                    val top = udfps.centerY - udfps.radius - gap
+                    val bottom = udfps.centerY + udfps.radius + gap
+                    val left = udfps.centerX - udfps.radius
+                    val right = udfps.centerX + udfps.radius
+                    val overlaps =
+                        bounds.bottom > top &&
+                            bounds.top < bottom &&
+                            bounds.right > left &&
+                            bounds.left < right
+                    translationY = if (overlaps) top - bounds.bottom else 0f
+                }
         }
 
         @Composable

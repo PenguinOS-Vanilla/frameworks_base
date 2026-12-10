@@ -23,7 +23,6 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.deviceentry.data.repository.DeviceEntryFaceAuthRepository
 import com.android.systemui.keyguard.data.repository.KeyguardRepository
 import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
-import com.android.systemui.keyguard.shared.model.ClockSize
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.shared.model.ShadeMode
@@ -84,24 +83,14 @@ constructor(
                 .map {
                     systemSettings.getIntForUser(
                         Settings.System.NOTIFICATION_ICONS_CENTER_ALIGNED,
-                        0,
+                        1,
                         UserHandle.USER_CURRENT,
                     ) == 1
                 }
 
-    /**
-     * Should the short lockscreen shelf be centered? It is, under the centered large clock of a
-     * full width shade, or whenever the user turned on centered notification icons.
-     */
+    /** Should the short lockscreen shelf be centered? Only when the user keeps it centered. */
     val isCentered: Flow<Boolean>
-        get() =
-            combine(
-                shadeModeInteractor.isFullWidthShade,
-                keyguardClockInteractor.get().clockSize,
-                isCenterAlignmentEnabled,
-            ) { isFullWidthShade, clockSize, centerAligned ->
-                centerAligned || (isFullWidthShade && clockSize == ClockSize.LARGE)
-            }
+        get() = isCenterAlignmentEnabled
 
     /** Transition keyguard to the locked shade, triggered by the shelf. */
     fun goToLockedShadeFromShelf() {
