@@ -101,11 +101,13 @@ constructor(
         onDialogEventListener: MediaOutputDialogDelegate.OnDialogEventListener? = null,
         mediaSwitchingType: MediaSwitchingType? = null,
         userHandle: UserHandle? = null,
+        // Shown from the expanded shade, the dialog has to sit above it to be seen.
+        aboveStatusBar: Boolean = false,
     ) {
         createAndShow(
             userHandle,
             packageName = null,
-            aboveStatusBar = false,
+            aboveStatusBar = aboveStatusBar,
             dialogTransitionAnimatorController = controller,
             includePlaybackAndAppMetadata = false,
             onDialogEventListener = onDialogEventListener,
