@@ -295,7 +295,9 @@ constructor(
         ) {
             Column(modifier, horizontalAlignment = horizontalAlignment) {
                 LockscreenElement(Notifications.AOD.Promoted, Modifier.padding(bottom = 4.dp))
-                LockscreenElement(Notifications.AOD.IconShelf)
+                if (player?.replacesAodIcons != true) {
+                    LockscreenElement(Notifications.AOD.IconShelf)
+                }
             }
         }
 

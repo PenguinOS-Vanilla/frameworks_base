@@ -136,8 +136,9 @@ constructor(
             val media =
                 rememberViewModel("LockscreenLowerRegionMedia") { mediaViewModelFactory.create() }
             player.ObserveSettings()
-            SideEffect { player.setDozing(media.isDozing) }
-            if (player.isEnabled && media.isMediaVisible && media.isDozing) {
+            val dozing = media.isDozing
+            SideEffect { player.setDozing(dozing) }
+            if (player.isEnabled && media.isMediaVisible && dozing) {
                 player.DozingMedia(media.mediaViewModelFactory, media.mediaUiBehavior)
             }
         }

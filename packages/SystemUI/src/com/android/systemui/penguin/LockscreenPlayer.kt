@@ -30,6 +30,9 @@ interface LockscreenPlayer {
 
     fun setDozing(dozing: Boolean)
 
+    /** The now bar shows the notifications on the ambient display, in place of their icon row. */
+    val replacesAodIcons: Boolean
+
     /** Keeps the playing media for the now bar on the ambient display, where the card is hidden. */
     @Composable
     fun DozingMedia(viewModelFactory: MediaViewModel.Factory, behavior: MediaUiBehavior)
