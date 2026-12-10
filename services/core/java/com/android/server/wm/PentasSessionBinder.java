@@ -19,6 +19,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.IBinder;
@@ -71,7 +72,24 @@ class PentasSessionBinder {
         unbind(connection);
     }
 
+    // The session gets every game's package name and a foreground binding, so only a copy that
+    // ships with the system may have it, not any app installed under the same name.
+    private boolean isPreinstalled() {
+        try {
+            return mContext.getPackageManager().getApplicationInfo(
+                    SESSION_SERVICE.getPackageName(), PackageManager.MATCH_SYSTEM_ONLY)
+                    .isSystemApp();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private Connection bind(String packageName, boolean rebindOnDeath) {
+        if (!isPreinstalled()) {
+            Slog.w(TAG, "Not binding a session for " + packageName
+                    + ": Pentas is not a preinstalled app");
+            return null;
+        }
         final Connection connection = new Connection(packageName, rebindOnDeath);
         try {
             final Intent intent = new Intent()
