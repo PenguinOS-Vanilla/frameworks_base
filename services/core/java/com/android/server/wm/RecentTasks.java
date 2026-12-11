@@ -70,6 +70,7 @@ import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.UserHandle;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.ArraySet;
 import android.util.IntArray;
@@ -98,6 +99,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -851,9 +853,17 @@ class RecentTasks {
 
     void removeAllVisibleTasks(int userId) {
         Set<Integer> profileIds = getProfileIds(userId);
+        // Packages locked to recents from the launcher task menu survive "Clear all".
+        final String lockedSetting = Settings.System.getStringForUser(
+                mService.mContext.getContentResolver(), Settings.System.RECENTS_LOCKED_TASKS,
+                userId);
+        final List<String> locked = TextUtils.isEmpty(lockedSetting)
+                ? Collections.emptyList() : Arrays.asList(lockedSetting.split(","));
         for (int i = mTasks.size() - 1; i >= 0; --i) {
             final Task task = mTasks.get(i);
             if (!profileIds.contains(task.mUserId)) continue;
+            final ComponentName cn = task.intent != null ? task.intent.getComponent() : null;
+            if (cn != null && locked.contains(cn.getPackageName())) continue;
             if (isVisibleRecentTask(task)) {
                 mTasks.remove(i);
                 notifyTaskRemoved(task, true /* wasTrimmed */, true /* killProcess */);
