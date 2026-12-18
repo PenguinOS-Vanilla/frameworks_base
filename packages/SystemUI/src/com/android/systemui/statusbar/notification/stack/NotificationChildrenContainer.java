@@ -137,6 +137,7 @@ public class NotificationChildrenContainer extends ViewGroup
     private ViewState mHeaderViewState;
     private ViewState mTopLineViewState;
     private ViewState mExpandButtonViewState;
+    private float mContentAlpha = 1f;
     private int mClipBottomAmount;
     private boolean mIsMinimized;
     private OnClickListener mHeaderClickListener;
@@ -367,6 +368,13 @@ public class NotificationChildrenContainer extends ViewGroup
 
         row.setContentTransformationAmount(0, false /* isLastChild */);
         row.setNotificationFaded(mContainingNotificationIsFaded);
+        // A row joining the group (a new notification, or one regrouped from the list) takes the
+        // group's fades; it kept its own, and could show without its background or dimmed.
+        row.setContentAlpha(mContentAlpha);
+        if (mContainingNotification != null) {
+            row.setBlurRegionFade(mContainingNotification.getBlurRegionFade());
+            row.setBlurRegionSuppressed(mContainingNotification.isBlurRegionSuppressed());
+        }
 
         // It doesn't make sense to keep old animations around, lets cancel them!
         ExpandableViewState viewState = row.getViewState();
@@ -673,9 +681,15 @@ public class NotificationChildrenContainer extends ViewGroup
      * @param alpha alpha value to apply to the content
      */
     public void setContentAlpha(float alpha) {
+        mContentAlpha = alpha;
         if (mGroupHeader != null) {
             for (int i = 0; i < mGroupHeader.getChildCount(); i++) {
                 mGroupHeader.getChildAt(i).setAlpha(alpha);
+            }
+        }
+        if (mMinimizedGroupHeader != null) {
+            for (int i = 0; i < mMinimizedGroupHeader.getChildCount(); i++) {
+                mMinimizedGroupHeader.getChildAt(i).setAlpha(alpha);
             }
         }
         for (ExpandableNotificationRow child : getAttachedChildren()) {
@@ -920,6 +934,13 @@ public class NotificationChildrenContainer extends ViewGroup
             mExpandButtonViewState = initStateForGroupHeader(mExpandButtonViewState);
             mExpandButtonViewState.setYTranslation(expandButtonTranslation,
                     "NotificationChildrenContainer.updateState.expandButton");
+
+            // These are children of the header: keep the content alpha set on them, or applying
+            // the states shows them again (a card folded behind another showed its app name).
+            mTopLineViewState.setAlpha(mTopLineViewState.getAlpha() * mContentAlpha,
+                    "content alpha");
+            mExpandButtonViewState.setAlpha(mExpandButtonViewState.getAlpha() * mContentAlpha,
+                    "content alpha");
         }
     }
 

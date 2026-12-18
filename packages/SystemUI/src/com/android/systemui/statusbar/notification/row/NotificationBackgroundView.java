@@ -735,6 +735,14 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
     }
 
+    public boolean isBlurRegionSuppressed() {
+        return mBlurRegionSuppressed;
+    }
+
+    public float getBlurRegionFade() {
+        return mBlurRegionFade;
+    }
+
     /** Fades the blur region with the stack, which it cannot inherit. */
     public void setBlurRegionFade(float fade) {
         if (mBlurRegionFade == fade) {

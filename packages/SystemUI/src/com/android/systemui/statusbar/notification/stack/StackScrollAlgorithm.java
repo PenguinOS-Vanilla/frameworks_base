@@ -242,9 +242,13 @@ public class StackScrollAlgorithm {
                 // Each pass starts from the view as drawn, so until it has grown back the next
                 // pass would take its smaller size up again: keep giving it its full size.
                 if (row.getScaleX() != 1f || row.getScaleY() != 1f) mStackedNow.add(row);
-            } else if (row.getParent() != null) {
+            } else if (row.getParent() == mHostView) {
                 mStackedNow.add(row);
             } else {
+                // Gone, or moved into a group as a new notification joined it, where its view
+                // state is applied as is.
+                row.getViewState().setScaleX(1f);
+                row.getViewState().setScaleY(1f);
                 row.setScaleX(1f);
                 row.setScaleY(1f);
             }
@@ -252,9 +256,10 @@ public class StackScrollAlgorithm {
         for (int i = mFadedRows.size() - 1; i >= 0; i--) {
             final ExpandableNotificationRow row = mFadedRows.valueAt(i);
             if (mFadedNow.contains(row)) continue;
-            if (!algorithmState.visibleChildren.contains(row) && row.getParent() != null) {
+            if (!algorithmState.visibleChildren.contains(row) && row.getParent() == mHostView) {
                 mFadedNow.add(row);
-            } else {
+            } else if (!(row.getParent() instanceof NotificationChildrenContainer)) {
+                // A row moved into a group took the group's content alpha.
                 row.setContentAlpha(1f);
             }
         }
