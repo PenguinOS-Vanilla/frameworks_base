@@ -20,7 +20,6 @@
     <dimen name="penguin_float_pill_height">18dp</dimen>
     <dimen name="penguin_float_shadow_radius">18dp</dimen>
     <dimen name="penguin_float_corner_radius">18dp</dimen>
-    <dimen name="penguin_float_arc_size">28dp</dimen>
     <string name="penguin_float_menu">Window options</string>
     <string name="penguin_float_fullscreen">Full screen</string>
     <string name="penguin_float_split">Split View</string>

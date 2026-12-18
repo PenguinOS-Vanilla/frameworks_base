@@ -44,7 +44,7 @@ import androidx.dynamicanimation.animation.SpringForce;
 final class PenguinFloatMinimized {
 
     interface Restorer {
-        void restore(int taskId);
+        void restore(int taskId, Rect bubble);
     }
 
     private static final long REOPEN_GRACE_MS = 800;
@@ -248,8 +248,10 @@ final class PenguinFloatMinimized {
                             if (mDragging) snap();
                         } else {
                             mBubbles.remove(mTaskId);
+                            final Rect bubble = new Rect(mLp.x, mLp.y, mLp.x + mSize,
+                                    mLp.y + mSize);
                             hide(true);
-                            mRestorer.restore(mTaskId);
+                            mRestorer.restore(mTaskId, bubble);
                         }
                         return true;
                 }

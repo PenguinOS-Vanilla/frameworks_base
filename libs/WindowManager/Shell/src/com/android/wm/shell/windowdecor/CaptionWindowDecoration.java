@@ -53,15 +53,13 @@ import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
-import android.view.SurfaceControlViewHost;
-import android.view.WindowlessWindowManager;
-import android.graphics.PixelFormat;
 import android.widget.ImageView;
 import android.window.WindowContainerTransaction;
 
 import com.android.internal.policy.ScreenDecorationsUtils;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.wm.shell.R;
+import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.DisplayLayout;
@@ -110,9 +108,8 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
     private float mFloatAlpha = 1f;
     private float mFloatShown = 1f;
     private boolean mFloatFocused;
-    private SurfaceControl mArcSurface;
-    private SurfaceControlViewHost mArcHost;
-    private SurfaceControl mArcParent;
+    private RootTaskDisplayAreaOrganizer mRootTda;
+    private PenguinFloatHints mFloatHints;
 
     CaptionWindowDecoration(
             Context context,
@@ -149,8 +146,49 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         mDragPositioningCallback = dragPositioningCallback;
     }
 
-    void setPenguinFloat(boolean penguinFloat) {
-        mPenguinFloat = penguinFloat;
+    void setPenguinFloat(RootTaskDisplayAreaOrganizer rootTda) {
+        mPenguinFloat = true;
+        mRootTda = rootTda;
+        mFloatHints = new PenguinFloatHints(mContext, mHandler);
+    }
+
+    /**
+     * Places the floating window at (x, y) scaled by {@code scale}, keeping its visible corner
+     * radius and shadow and the corner hints in step with it.
+     */
+    void applyFloatTransform(SurfaceControl.Transaction t, float x, float y, float scale) {
+        final SurfaceControl leash = getLeash();
+        if (leash == null || !leash.isValid()) return;
+        t.setMatrix(leash, scale, 0, 0, scale).setPosition(leash, x, y);
+        if (mResult.mCornerRadius > 0) {
+            t.setCornerRadius(leash, mResult.mCornerRadius / scale);
+        }
+        if (mResult.mShadowRadius > 0) {
+            t.setShadowRadius(leash, mResult.mShadowRadius / scale);
+        }
+        if (mFloatHints != null) {
+            mFloatHints.follow(t, x, y, mResult.mWidth * scale, mResult.mHeight * scale,
+                    Math.max(mResult.mCornerRadius, 0));
+        }
+    }
+
+    /** Sets the alpha of the floating window and of its corner hints. */
+    void applyFloatAlpha(SurfaceControl.Transaction t, float alpha) {
+        final SurfaceControl leash = getLeash();
+        if (leash == null || !leash.isValid()) return;
+        t.setAlpha(leash, alpha);
+        if (mFloatHints != null) mFloatHints.setWindowAlpha(t, alpha);
+    }
+
+    void showFloatHints(boolean pressed) {
+        if (mFloatHints != null) mFloatHints.show(pressed);
+    }
+
+    void suppressFloatHints() {
+        if (mFloatHints == null) return;
+        final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        mFloatHints.suppress(t);
+        t.apply();
     }
 
     float getFloatAlpha() {
@@ -171,7 +209,8 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         final SurfaceControl leash = getLeash();
         if (leash == null || !leash.isValid()) return;
         final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
-        t.setAlpha(leash, mFloatAlpha * mFloatShown).apply();
+        applyFloatAlpha(t, mFloatAlpha * mFloatShown);
+        t.apply();
     }
 
     @NonNull
@@ -345,9 +384,7 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         if (mPenguinFloat && getLeash() != null) {
             startT.setAlpha(getLeash(), mFloatAlpha * mFloatShown);
             finishT.setAlpha(getLeash(), mFloatAlpha * mFloatShown);
-            if (mResult.mRootView != null) {
-                updateCornerArc(startT);
-            }
+            updateFloatHints(startT);
         }
         // After this line, mTaskInfo is up-to-date and should be used instead of taskInfo
 
@@ -557,53 +594,24 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         return mDragResizeListener != null && mDragResizeListener.shouldHandleEvent(e, offset);
     }
 
-    private void updateCornerArc(SurfaceControl.Transaction t) {
-        if (mDecorationContainerSurface == null) return;
-        final int size = loadDimensionPixelSize(mContext.getResources(),
-                R.dimen.penguin_float_arc_size);
-        if (mArcHost == null || mArcParent != mDecorationContainerSurface) {
-            releaseCornerArc();
-            mArcSurface = mSurfaceControlBuilderSupplier.get()
-                    .setName("PenguinFloatArc of Task=" + mTaskInfo.taskId)
-                    .setContainerLayer()
-                    .setParent(mDecorationContainerSurface)
-                    .setCallsite("CaptionWindowDecoration.updateCornerArc")
-                    .build();
-            final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(size, size,
-                    WindowManager.LayoutParams.TYPE_APPLICATION,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                    PixelFormat.TRANSPARENT);
-            lp.setTitle("PenguinFloatArc of Task=" + mTaskInfo.taskId);
-            lp.setTrustedOverlay();
-            final WindowlessWindowManager wwm = new WindowlessWindowManager(
-                    mTaskInfo.configuration, mArcSurface, null);
-            mArcHost = mSurfaceControlViewHostFactory.create(mContext, mDisplay, wwm);
-            final ImageView arc = new ImageView(mContext);
-            arc.setImageResource(R.drawable.penguin_float_arc);
-            mArcHost.setView(arc, lp);
-            mArcParent = mDecorationContainerSurface;
+    private void updateFloatHints(SurfaceControl.Transaction t) {
+        if (mFloatHints == null || mRootTda == null) return;
+        if (mResult.mRootView == null) {
+            mFloatHints.suppress(t);
+            return;
         }
-        t.setPosition(mArcSurface, 0, mResult.mHeight - size)
-                .setLayer(mArcSurface, 100)
-                .show(mArcSurface);
-    }
-
-    private void releaseCornerArc() {
-        if (mArcHost != null) {
-            mArcHost.release();
-            mArcHost = null;
+        if (!mFloatHints.isCreated()) {
+            mFloatHints.create(mRootTda, mTaskInfo.displayId, t);
         }
-        if (mArcSurface != null) {
-            new SurfaceControl.Transaction().remove(mArcSurface).apply();
-            mArcSurface = null;
-        }
-        mArcParent = null;
+        final Rect bounds = mTaskInfo.configuration.windowConfiguration.getBounds();
+        mFloatHints.follow(t, bounds.left, bounds.top, mResult.mWidth, mResult.mHeight,
+                Math.max(mResult.mCornerRadius, 0));
+        mFloatHints.setWindowAlpha(t, mFloatAlpha * mFloatShown);
     }
 
     @Override
     public void close() {
-        releaseCornerArc();
+        if (mFloatHints != null) mFloatHints.release();
         closeDragResizeListener();
         super.close();
     }
