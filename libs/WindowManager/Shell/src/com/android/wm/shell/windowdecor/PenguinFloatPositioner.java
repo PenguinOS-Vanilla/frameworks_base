@@ -23,6 +23,7 @@ import android.annotation.Nullable;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.view.SurfaceControl;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo;
@@ -40,8 +41,8 @@ import java.util.ArrayList;
 
 /**
  * Moves and resizes a phone floating window. The app keeps a full screen layout scaled into the
- * window (size compat), so resizing only has to scale the task surface while the finger moves;
- * the new bounds are committed once when the gesture ends.
+ * window (size compat), so moving and resizing only transform the task surface while the finger
+ * moves; the new bounds are committed once the window has settled.
  */
 class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHandler {
 
@@ -51,6 +52,24 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
     // Response 0.28, slightly overdamped for settling back inside the limits.
     private static final float SETTLE_STIFFNESS = 503.55f;
     private static final float SETTLE_DAMPING = 1f;
+    // Release of a move: carries the fling velocity into a soft landing.
+    private static final float MOVE_STIFFNESS = 246.74f;
+    private static final float MOVE_DAMPING = 0.9f;
+    // Fling projection, as a fling with friction 1.6 would travel (v / (4.2 * friction)).
+    private static final float FLING_PROJECTION = 1f / 6.72f;
+    private static final long VELOCITY_WINDOW_MS = 80;
+    private static final long VELOCITY_STALE_MS = 60;
+    // COS release envelope: up to 40% of the window may sit past either side, the top stays
+    // below the status bar and at least 44dp of the window stays above the navigation bar.
+    private static final float SIDE_OVERFLOW = 0.4f;
+    private static final float BOTTOM_KEEP_DP = 44f;
+    // Past the side overflow, with the finger this close to the edge, it goes to the edge.
+    private static final float EDGE_POINTER_DP = 40f;
+
+    /** Told when a window is dragged or flung past a side edge. */
+    interface EdgeListener {
+        void onFlungToEdge(int taskId, Rect visualBounds);
+    }
 
     private final Transitions mTransitions;
     private final CaptionWindowDecoration mDecoration;
@@ -73,6 +92,26 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
     private float mTargetScale = 1f;
     private IBinder mCommit;
 
+    private final FloatValueHolder mXHolder = new FloatValueHolder();
+    private final FloatValueHolder mYHolder = new FloatValueHolder();
+    private final SpringAnimation mXAnim;
+    private final SpringAnimation mYAnim;
+    private final Rect mLimits = new Rect();
+    private final Rect mMoveTarget = new Rect();
+    private final long[] mSampleTime = new long[8];
+    private final float[] mSampleX = new float[8];
+    private final float[] mSampleY = new float[8];
+    private int mSamples;
+    private boolean mMoved;
+    private boolean mMoveSettling;
+    // The window was caught mid-landing: its surface is away from its bounds until it lands.
+    private boolean mCaught;
+    private boolean mAtEdge;
+    private boolean mCanceled;
+    private int mDisplayWidth;
+    private float mEdgePointer;
+    private EdgeListener mEdgeListener;
+
     PenguinFloatPositioner(Transitions transitions, CaptionWindowDecoration decoration,
             DisplayController displayController) {
         mTransitions = transitions;
@@ -86,6 +125,59 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
         mScaleAnim.addEndListener((a, canceled, value, velocity) -> {
             if (!canceled && mReleased) commit();
         });
+        mXAnim = new SpringAnimation(mXHolder);
+        mYAnim = new SpringAnimation(mYHolder);
+        for (SpringAnimation anim : new SpringAnimation[] {mXAnim, mYAnim}) {
+            anim.setSpring(new SpringForce()
+                    .setStiffness(MOVE_STIFFNESS).setDampingRatio(MOVE_DAMPING));
+            anim.setMinimumVisibleChange(1f);
+            anim.addUpdateListener((a, value, velocity) -> applyMove(
+                    mXHolder.getValue(), mYHolder.getValue()));
+            anim.addEndListener((a, canceled, value, velocity) -> {
+                if (!canceled && mMoveSettling && !mXAnim.isRunning() && !mYAnim.isRunning()) {
+                    mMoveSettling = false;
+                    commitMove();
+                }
+            });
+        }
+    }
+
+    void setEdgeListener(EdgeListener listener) {
+        mEdgeListener = listener;
+    }
+
+    /** The gesture was cancelled: the next end settles in place, without fling or edge. */
+    void markCanceled() {
+        mCanceled = true;
+    }
+
+    /**
+     * Stops moving the window, dropping any pending bounds commit, and returns where it is
+     * drawn so another animation can take the surface over from there.
+     */
+    Rect stopMotion() {
+        final Rect visual = isActive() ? new Rect(mCurrent)
+                : new Rect(mDecoration.mTaskInfo.configuration.windowConfiguration.getBounds());
+        mMoveSettling = false;
+        mCaught = false;
+        mMoved = false;
+        mReleased = false;
+        mScaleAnim.cancel();
+        mXAnim.cancel();
+        mYAnim.cancel();
+        if (!mBusy && mCommit == null) mCtrlType = CTRL_TYPE_UNDEFINED;
+        return visual;
+    }
+
+    /** True while the window is moving, settling or committing its bounds. */
+    boolean isActive() {
+        return mBusy || mMoved || mMoveSettling || mCaught || mCommit != null
+                || mScaleAnim.isRunning();
+    }
+
+    /** The rectangle the window is drawn at right now. */
+    Rect getVisualBounds() {
+        return new Rect(mCurrent);
     }
 
     private boolean isResizing() {
@@ -95,22 +187,102 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
     @Override
     public Rect onDragPositioningStart(int ctrlType, int displayId, float x, float y,
             int inputMethodType) {
-        // A resize that is still settling owns the surface; let it finish first.
-        mIgnore = mBusy;
+        // A resize that is still settling, or a commit in flight, owns the surface; so does a
+        // landing window for anything but a new move.
+        mIgnore = mBusy || mCommit != null
+                || (mMoveSettling && ctrlType != CTRL_TYPE_UNDEFINED);
         if (mIgnore) return new Rect(mCurrent);
         mCtrlType = ctrlType;
-        mStart.set(mDecoration.mTaskInfo.configuration.windowConfiguration.getBounds());
-        mCurrent.set(mStart);
+        mCaught = mMoveSettling;
+        if (mMoveSettling) {
+            // Catch the window where it is while it lands.
+            mMoveSettling = false;
+            mXAnim.cancel();
+            mYAnim.cancel();
+            mStart.set(mCurrent);
+        } else {
+            mStart.set(mDecoration.mTaskInfo.configuration.windowConfiguration.getBounds());
+            mCurrent.set(mStart);
+        }
         mDown.set(x, y);
         mResized = false;
         mReleased = false;
-        if (isResizing()) {
+        mMoved = false;
+        mAtEdge = false;
+        mCanceled = false;
+        mSamples = 0;
+        addSample(x, y);
+        if (!isResizing()) {
+            computeMoveLimits(displayId);
+        } else {
             computeLimits(displayId);
             mTargetScale = 1f;
             mScaleHolder.setValue(1f);
             mDecoration.showFloatHints(true);
         }
         return new Rect(mStart);
+    }
+
+    private void computeMoveLimits(int displayId) {
+        final DisplayLayout layout = mDisplayController.getDisplayLayout(displayId);
+        final float density = mDecoration.mContext.getResources().getDisplayMetrics().density;
+        final Rect stable = new Rect();
+        if (layout != null) {
+            layout.getStableBounds(stable);
+            mDisplayWidth = layout.width();
+        } else {
+            stable.set(mStart);
+            mDisplayWidth = mStart.right;
+        }
+        mEdgePointer = EDGE_POINTER_DP * density;
+        final int w = mStart.width();
+        final int over = Math.round(w * SIDE_OVERFLOW);
+        // Limits of the window's top-left corner when it lands.
+        mLimits.set(-over, stable.top, mDisplayWidth - w + over,
+                Math.max(stable.top, stable.bottom - Math.round(BOTTOM_KEEP_DP * density)));
+    }
+
+    /** True when more than the allowed share of the window is past a side of the display. */
+    private boolean pastSide(float left) {
+        final float over = mStart.width() * SIDE_OVERFLOW;
+        return left < -over || left + mStart.width() > mDisplayWidth + over;
+    }
+
+    private void addSample(float x, float y) {
+        final int i = mSamples % mSampleTime.length;
+        mSampleTime[i] = SystemClock.uptimeMillis();
+        mSampleX[i] = x;
+        mSampleY[i] = y;
+        mSamples++;
+    }
+
+    /** Finger velocity in px/s over the last few samples; zero if the finger has stopped. */
+    private PointF velocity() {
+        final PointF v = new PointF();
+        if (mSamples < 2) return v;
+        final int n = mSampleTime.length;
+        final int last = (mSamples - 1) % n;
+        final long now = SystemClock.uptimeMillis();
+        if (now - mSampleTime[last] > VELOCITY_STALE_MS) return v;
+        int first = last;
+        for (int k = 1; k < Math.min(mSamples, n); k++) {
+            final int i = (mSamples - 1 - k) % n;
+            if (mSampleTime[last] - mSampleTime[i] > VELOCITY_WINDOW_MS) break;
+            first = i;
+        }
+        final long dt = mSampleTime[last] - mSampleTime[first];
+        if (dt <= 0) return v;
+        v.set((mSampleX[last] - mSampleX[first]) * 1000f / dt,
+                (mSampleY[last] - mSampleY[first]) * 1000f / dt);
+        return v;
+    }
+
+    private void applyMove(float left, float top) {
+        mCurrent.set(Math.round(left), Math.round(top),
+                Math.round(left) + mStart.width(), Math.round(top) + mStart.height());
+        final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        mDecoration.applyFloatTransform(t, left, top, 1f);
+        t.apply();
     }
 
     private void computeLimits(int displayId) {
@@ -145,11 +317,19 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
         final float dx = x - mDown.x;
         final float dy = y - mDown.y;
         if (!isResizing()) {
-            mCurrent.set(mStart);
-            mCurrent.offset(Math.round(dx), Math.round(dy));
-            final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
-            mDecoration.applyFloatTransform(t, mCurrent.left, mCurrent.top, 1f);
-            t.apply();
+            addSample(x, y);
+            if (!mMoved) {
+                mMoved = true;
+                mDecoration.suppressFloatHints();
+            }
+            // Follow the finger freely; limits apply when it lands.
+            applyMove(mStart.left + dx, mStart.top + dy);
+            final boolean atEdge = pastSide(mCurrent.left)
+                    && (x < mEdgePointer || x > mDisplayWidth - mEdgePointer);
+            if (atEdge != mAtEdge) {
+                mAtEdge = atEdge;
+                if (atEdge) mDecoration.performFloatHaptic();
+            }
             return new Rect(mCurrent);
         }
         if (!mResized) {
@@ -222,9 +402,27 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
             return new Rect(mCurrent);
         }
         if (!isResizing()) {
-            mCurrent.set(mStart);
-            mCurrent.offset(Math.round(x - mDown.x), Math.round(y - mDown.y));
-            return new Rect(mCurrent);
+            if (!mMoved) {
+                if (mCaught) {
+                    // A tap caught it mid-landing: let it land where it is.
+                    mCaught = false;
+                    settleMove(new PointF());
+                    return new Rect(mMoveTarget);
+                }
+                return new Rect(mStart);
+            }
+            mMoved = false;
+            mCaught = false;
+            final PointF v = mCanceled ? new PointF() : velocity();
+            if (!mCanceled && mEdgeListener != null
+                    && (mAtEdge || pastSide(mCurrent.left + v.x * FLING_PROJECTION))) {
+                // Dragged or flung off the side: it becomes the edge bubble.
+                mAtEdge = false;
+                mEdgeListener.onFlungToEdge(mDecoration.mTaskInfo.taskId, new Rect(mCurrent));
+                return new Rect(mCurrent);
+            }
+            settleMove(v);
+            return new Rect(mMoveTarget);
         }
         mDecoration.showFloatHints(false);
         if (!mResized) {
@@ -240,6 +438,41 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
             commit();
         }
         return rectFor(end);
+    }
+
+    /** Lets the window glide to where the fling would take it, inside the screen. */
+    private void settleMove(PointF v) {
+        final float x = mCurrent.left;
+        final float y = mCurrent.top;
+        final float tx = clamp(x + v.x * FLING_PROJECTION, mLimits.left, mLimits.right);
+        final float ty = clamp(y + v.y * FLING_PROJECTION, mLimits.top, mLimits.bottom);
+        mMoveTarget.set(Math.round(tx), Math.round(ty),
+                Math.round(tx) + mStart.width(), Math.round(ty) + mStart.height());
+        mMoveSettling = true;
+        mXHolder.setValue(x);
+        mYHolder.setValue(y);
+        mXAnim.setStartVelocity(v.x).animateToFinalPosition(mMoveTarget.left);
+        mYAnim.setStartVelocity(v.y).animateToFinalPosition(mMoveTarget.top);
+        if (!mXAnim.isRunning() && !mYAnim.isRunning()) {
+            mMoveSettling = false;
+            commitMove();
+        }
+    }
+
+    private static float clamp(float v, float min, float max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    private void commitMove() {
+        applyMove(mMoveTarget.left, mMoveTarget.top);
+        final Rect bounds = mDecoration.mTaskInfo.configuration.windowConfiguration.getBounds();
+        if (mMoveTarget.equals(bounds)) {
+            mDecoration.showFloatHints(false);
+            return;
+        }
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        wct.setBounds(mDecoration.mTaskInfo.token, new Rect(mMoveTarget));
+        mCommit = mTransitions.startTransition(TRANSIT_CHANGE, wct, this);
     }
 
     private void commit() {
@@ -287,7 +520,10 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
                             change.getEndRelOffset().y);
         }
         startTransaction.apply();
-        if (transition.equals(mCommit)) finishResize();
+        if (transition.equals(mCommit)) {
+            finishResize();
+            mDecoration.showFloatHints(false);
+        }
         finishCallback.onTransitionFinished(null);
         return true;
     }
@@ -302,7 +538,18 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
     @Override
     public void onTransitionConsumed(@NonNull IBinder transition, boolean aborted,
             @Nullable SurfaceControl.Transaction finishTransaction) {
-        if (transition.equals(mCommit)) finishResize();
+        if (!transition.equals(mCommit)) return;
+        finishResize();
+        if (aborted) {
+            // Nothing changed in WM: put the surface back where the task really is.
+            final Rect bounds = mDecoration.mTaskInfo.configuration.windowConfiguration
+                    .getBounds();
+            mCurrent.set(bounds);
+            final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+            mDecoration.applyFloatTransform(t, bounds.left, bounds.top, 1f);
+            t.apply();
+        }
+        mDecoration.showFloatHints(false);
     }
 
     @Override
@@ -325,5 +572,9 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
     @Override
     public void close() {
         mScaleAnim.cancel();
+        mMoveSettling = false;
+        mCaught = false;
+        mXAnim.cancel();
+        mYAnim.cancel();
     }
 }

@@ -45,6 +45,7 @@ import android.os.Handler;
 import android.util.Size;
 import android.view.Choreographer;
 import android.view.Display;
+import android.view.HapticFeedbackConstants;
 import android.view.InsetsState;
 import android.view.MotionEvent;
 import android.view.SurfaceControl;
@@ -110,6 +111,7 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
     private boolean mFloatFocused;
     private RootTaskDisplayAreaOrganizer mRootTda;
     private PenguinFloatHints mFloatHints;
+    private PenguinFloatPositioner mFloatPositioner;
 
     CaptionWindowDecoration(
             Context context,
@@ -152,6 +154,24 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         mFloatHints = new PenguinFloatHints(mContext, mHandler);
     }
 
+    void setFloatPositioner(PenguinFloatPositioner positioner) {
+        mFloatPositioner = positioner;
+    }
+
+    /** Stops a move in progress and returns where the window is drawn. */
+    Rect takeFloatSurface() {
+        if (mFloatPositioner != null) return mFloatPositioner.stopMotion();
+        return new Rect(mTaskInfo.configuration.windowConfiguration.getBounds());
+    }
+
+    /** Where the floating window is drawn now, which differs from its bounds while it moves. */
+    Rect getFloatVisualBounds() {
+        if (mFloatPositioner != null && mFloatPositioner.isActive()) {
+            return mFloatPositioner.getVisualBounds();
+        }
+        return new Rect(mTaskInfo.configuration.windowConfiguration.getBounds());
+    }
+
     /**
      * Places the floating window at (x, y) scaled by {@code scale}, keeping its visible corner
      * radius and shadow and the corner hints in step with it.
@@ -178,6 +198,13 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         if (leash == null || !leash.isValid()) return;
         t.setAlpha(leash, alpha);
         if (mFloatHints != null) mFloatHints.setWindowAlpha(t, alpha);
+    }
+
+    void performFloatHaptic() {
+        if (mResult.mRootView != null) {
+            mResult.mRootView.performHapticFeedback(
+                    HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE);
+        }
     }
 
     void showFloatHints(boolean pressed) {
@@ -603,9 +630,13 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         if (!mFloatHints.isCreated()) {
             mFloatHints.create(mRootTda, mTaskInfo.displayId, t);
         }
-        final Rect bounds = mTaskInfo.configuration.windowConfiguration.getBounds();
-        mFloatHints.follow(t, bounds.left, bounds.top, mResult.mWidth, mResult.mHeight,
-                Math.max(mResult.mCornerRadius, 0));
+        // While the window moves its surface is ahead of its bounds; the positioner places
+        // the hints then.
+        if (mFloatPositioner == null || !mFloatPositioner.isActive()) {
+            final Rect bounds = mTaskInfo.configuration.windowConfiguration.getBounds();
+            mFloatHints.follow(t, bounds.left, bounds.top, mResult.mWidth, mResult.mHeight,
+                    Math.max(mResult.mCornerRadius, 0));
+        }
         mFloatHints.setWindowAlpha(t, mFloatAlpha * mFloatShown);
     }
 

@@ -252,7 +252,10 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         return true;
     }
 
-    private void settleFloatTask(RunningTaskInfo taskInfo) {
+    private void settleFloatTask(RunningTaskInfo requested) {
+        // Queued: the task may have left floating mode or closed meanwhile.
+        final RunningTaskInfo taskInfo = mTaskOrganizer.getRunningTaskInfo(requested.taskId);
+        if (taskInfo == null || taskInfo.getWindowingMode() != WINDOWING_MODE_FREEFORM) return;
         final DisplayLayout layout = mDisplayController.getDisplayLayout(taskInfo.displayId);
         touchFloatOrder(taskInfo.taskId);
         final WindowContainerTransaction wct = new WindowContainerTransaction();
@@ -293,6 +296,26 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         return floatSlot(layout, otherBounds.centerX() <= stable.centerX());
     }
 
+    /** Moves {@code r} so it sits inside the stable area, keeping its size. */
+    private static void keepInside(Rect r, DisplayLayout layout) {
+        final Rect stable = new Rect();
+        layout.getStableBounds(stable);
+        final int margin = Math.round(8 * layout.densityDpi() / 160f);
+        final float fit = Math.min(1f, Math.min(
+                (stable.width() - 2f * margin) / Math.max(1, r.width()),
+                (stable.height() - 2f * margin) / Math.max(1, r.height())));
+        if (fit < 1f) {
+            // Too big for the screen now (rotated since): shrink, keeping the aspect.
+            r.set(r.left, r.top, r.left + Math.round(r.width() * fit),
+                    r.top + Math.round(r.height() * fit));
+        }
+        final int dx = Math.max(stable.left + margin - r.left,
+                Math.min(0, stable.right - margin - r.right));
+        final int dy = Math.max(stable.top + margin - r.top,
+                Math.min(0, stable.bottom - margin - r.bottom));
+        r.offset(dx, dy);
+    }
+
     private Rect floatSlot(DisplayLayout layout, boolean right) {
         final Rect stable = new Rect();
         layout.getStableBounds(stable);
@@ -301,33 +324,6 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         final int height = Math.round(width * (float) layout.height() / layout.width());
         final int left = right ? stable.right - margin - width : stable.left + margin;
         return new Rect(left, stable.top + margin, left + width, stable.top + margin + height);
-    }
-
-    private void snapFloatTask(RunningTaskInfo taskInfo, Rect dropped) {
-        final DisplayLayout layout = mDisplayController.getDisplayLayout(taskInfo.displayId);
-        if (layout == null) return;
-        final Rect stable = new Rect();
-        layout.getStableBounds(stable);
-        final boolean right = dropped.centerX() > stable.centerX();
-        final Rect target = slotFor(layout, right, dropped.width(), dropped.height());
-        final WindowContainerTransaction wct = new WindowContainerTransaction();
-        wct.setBounds(taskInfo.token, target);
-        final ArrayList<PenguinFloatMotion.Spec> specs = new ArrayList<>();
-        specs.add(new PenguinFloatMotion.Spec(taskInfo.taskId, dropped));
-        for (RunningTaskInfo other : visibleFloatTasks(taskInfo.taskId)) {
-            final Rect ob = new Rect(other.configuration.windowConfiguration.getBounds());
-            if ((ob.centerX() > stable.centerX()) == right) {
-                wct.setBounds(other.token, slotFor(layout, !right, ob.width(), ob.height()));
-                specs.add(new PenguinFloatMotion.Spec(other.taskId, ob));
-            }
-        }
-        mFloatMotion.start(TRANSIT_CHANGE, wct, specs, () -> showFloatHints(taskInfo.taskId));
-    }
-
-    private Rect slotFor(DisplayLayout layout, boolean right, int width, int height) {
-        final Rect slot = floatSlot(layout, right);
-        final int left = right ? slot.right - width : slot.left;
-        return new Rect(left, slot.top, left + width, slot.top + height);
     }
 
     public void setFloatTasksHidden(boolean hidden) {
@@ -371,8 +367,14 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         final RunningTaskInfo taskInfo = mTaskOrganizer.getRunningTaskInfo(taskId);
         final CaptionWindowDecoration decor = mFloatDecors.get(taskId);
         if (taskInfo == null || decor == null) return;
-        final Rect bounds = taskInfo.configuration.windowConfiguration.getBounds();
+        final Rect bounds = decor.getFloatVisualBounds();
         final DisplayLayout layout = mDisplayController.getDisplayLayout(taskInfo.displayId);
+        final Rect stable = new Rect();
+        if (layout != null) {
+            layout.getStableBounds(stable);
+        } else {
+            stable.set(bounds);
+        }
         mFloatMenu = new PenguinFloatMenu(mContext, taskId, findOtherFloatTask(taskId) != null,
                 decor.getFloatAlpha(), new PenguinFloatMenu.Listener() {
                     @Override
@@ -391,8 +393,7 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
                         mFloatMenu = null;
                     }
                 });
-        mFloatMenu.show(bounds, layout != null ? layout.width() : bounds.right,
-                layout != null ? layout.height() : bounds.bottom);
+        mFloatMenu.show(bounds, stable);
     }
 
     private void dismissFloatMenu() {
@@ -442,11 +443,21 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
                 if (other == null) return;
                 final Rect mine = new Rect(taskInfo.configuration.windowConfiguration.getBounds());
                 final Rect theirs = new Rect(other.configuration.windowConfiguration.getBounds());
-                wct.setBounds(taskInfo.token, theirs);
-                wct.setBounds(other.token, mine);
+                final CaptionWindowDecoration myDecor = mFloatDecors.get(taskId);
+                final CaptionWindowDecoration theirDecor = mFloatDecors.get(other.taskId);
+                final Rect myVisual = myDecor != null ? myDecor.takeFloatSurface() : mine;
+                final Rect theirVisual = theirDecor != null ? theirDecor.takeFloatSurface()
+                        : theirs;
+                // Each takes the other's place, keeping its own size.
+                final Rect myEnd = new Rect(theirs.left, theirs.top,
+                        theirs.left + mine.width(), theirs.top + mine.height());
+                final Rect theirEnd = new Rect(mine.left, mine.top,
+                        mine.left + theirs.width(), mine.top + theirs.height());
+                wct.setBounds(taskInfo.token, myEnd);
+                wct.setBounds(other.token, theirEnd);
                 mFloatMotion.start(TRANSIT_CHANGE, wct,
-                        List.of(new PenguinFloatMotion.Spec(taskId, mine),
-                                new PenguinFloatMotion.Spec(other.taskId, theirs)),
+                        List.of(new PenguinFloatMotion.Spec(taskId, myVisual),
+                                new PenguinFloatMotion.Spec(other.taskId, theirVisual)),
                         null);
                 break;
             }
@@ -463,7 +474,8 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         final CaptionWindowDecoration decor = mFloatDecors.get(taskInfo.taskId);
         final float alpha = decor != null ? decor.getFloatAlpha() * mFloatShown : 1f;
         resetFloatAlpha(taskInfo.taskId);
-        final Rect from = new Rect(taskInfo.configuration.windowConfiguration.getBounds());
+        final Rect from = decor != null ? decor.takeFloatSurface()
+                : new Rect(taskInfo.configuration.windowConfiguration.getBounds());
         final float radius = mContext.getResources()
                 .getDimension(R.dimen.penguin_float_corner_radius);
         final WindowContainerTransaction wct = new WindowContainerTransaction();
@@ -483,7 +495,8 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
     /** Shrinks and fades the window away while the task is removed. */
     private void closeFloatTask(RunningTaskInfo taskInfo) {
         final CaptionWindowDecoration decor = mFloatDecors.get(taskInfo.taskId);
-        final Rect bounds = new Rect(taskInfo.configuration.windowConfiguration.getBounds());
+        final Rect bounds = decor != null ? decor.takeFloatSurface()
+                : new Rect(taskInfo.configuration.windowConfiguration.getBounds());
         if (decor == null || bounds.isEmpty()) {
             mTaskOperations.closeTask(taskInfo.token);
             return;
@@ -517,10 +530,17 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
     }
 
     private void minimizeFloatTask(RunningTaskInfo taskInfo) {
+        final CaptionWindowDecoration decor = mFloatDecors.get(taskInfo.taskId);
+        minimizeFloatTask(taskInfo, decor != null ? decor.takeFloatSurface()
+                : new Rect(taskInfo.configuration.windowConfiguration.getBounds()));
+    }
+
+    /** Shrinks the window from where it is drawn, {@code bounds}, onto its edge bubble. */
+    private void minimizeFloatTask(RunningTaskInfo taskInfo, Rect bounds) {
+        dismissFloatMenu();
         final DisplayLayout layout = mDisplayController.getDisplayLayout(taskInfo.displayId);
         final int dw = layout != null ? layout.width() : 0;
         final int dh = layout != null ? layout.height() : 0;
-        final Rect bounds = new Rect(taskInfo.configuration.windowConfiguration.getBounds());
         final CaptionWindowDecoration decor = mFloatDecors.get(taskInfo.taskId);
         final WindowContainerTransaction wct = new WindowContainerTransaction();
         wct.setAlwaysOnTop(taskInfo.token, false);
@@ -547,8 +567,13 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         if (taskInfo == null) return;
         final DisplayLayout layout = mDisplayController.getDisplayLayout(taskInfo.displayId);
         final WindowContainerTransaction wct = new WindowContainerTransaction();
-        final Rect bounds = layout != null ? claimFloatSlot(taskId, layout)
-                : new Rect(taskInfo.configuration.windowConfiguration.getBounds());
+        // Come back where it was minimized from; only a third window still needs a slot.
+        Rect bounds = new Rect(taskInfo.configuration.windowConfiguration.getBounds());
+        if (layout != null) {
+            final Rect slot = claimFloatSlot(taskId, layout);
+            if (bounds.isEmpty()) bounds = slot;
+            keepInside(bounds, layout);
+        }
         touchFloatOrder(taskId);
         wct.setBounds(taskInfo.token, bounds);
         wct.setAlwaysOnTop(taskInfo.token, true);
@@ -742,9 +767,19 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         final FluidResizeTaskPositioner fluidPositioner =
                 new FluidResizeTaskPositioner(mTaskOrganizer, mTransitions, windowDecoration,
                         mDisplayController, mDesktopState, mInteractionJankMonitor, mMainHandler);
-        final TaskPositioner taskPositioner = mPenguinFloat
-                ? new PenguinFloatPositioner(mTransitions, captionDecoration, mDisplayController)
-                : fluidPositioner;
+        final TaskPositioner taskPositioner;
+        if (mPenguinFloat) {
+            final PenguinFloatPositioner floatPositioner = new PenguinFloatPositioner(
+                    mTransitions, captionDecoration, mDisplayController);
+            captionDecoration.setFloatPositioner(floatPositioner);
+            floatPositioner.setEdgeListener((id, visual) -> {
+                final RunningTaskInfo info = mTaskOrganizer.getRunningTaskInfo(id);
+                if (info != null) minimizeFloatTask(info, visual);
+            });
+            taskPositioner = floatPositioner;
+        } else {
+            taskPositioner = fluidPositioner;
+        }
         final CaptionTouchEventListener touchEventListener =
                 new CaptionTouchEventListener(taskInfo, taskPositioner);
         windowDecoration.setCaptionListeners(touchEventListener, touchEventListener,
@@ -899,6 +934,7 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
                     // If a decor's resize drag zone is active, don't also try to reposition it.
                     if (decoration.isHandlingDragResize()) break;
                     final int dragPointerIdx = e.findPointerIndex(mDragPointerId);
+                    if (mPenguinFloat && !mIsDragging) dismissFloatMenu();
                     mDragPositioningCallback.onDragPositioningMove(
                             e.getDisplayId(),
                             e.getRawX(dragPointerIdx), e.getRawY(dragPointerIdx));
@@ -907,6 +943,10 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
+                    if (e.getActionMasked() == MotionEvent.ACTION_CANCEL
+                            && mDragPositioningCallback instanceof PenguinFloatPositioner) {
+                        ((PenguinFloatPositioner) mDragPositioningCallback).markCanceled();
+                    }
                     if (e.findPointerIndex(mDragPointerId) == -1) {
                         mDragPointerId = e.getPointerId(0);
                     }
@@ -914,11 +954,12 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
                     final Rect newTaskBounds = mDragPositioningCallback.onDragPositioningEnd(
                             e.getDisplayId(),
                             e.getRawX(dragPointerIdx), e.getRawY(dragPointerIdx));
-                    if (mPenguinFloat && mIsDragging) {
-                        snapFloatTask(taskInfo, newTaskBounds);
+                    if (mPenguinFloat) {
+                        // The positioner lands the window where it was dropped.
+                        final boolean wasDragging = mIsDragging;
                         mIsDragging = false;
-                        if (v != null) v.setPressed(false);
-                        return true;
+                        if (wasDragging && v != null) v.setPressed(false);
+                        return wasDragging;
                     }
                     DragPositioningCallbackUtility.snapTaskBoundsIfNecessary(newTaskBounds,
                             mWindowDecorByTaskId.get(mTaskId).getValidDragArea());

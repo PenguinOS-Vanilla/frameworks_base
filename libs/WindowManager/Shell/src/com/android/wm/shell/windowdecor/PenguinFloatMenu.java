@@ -32,6 +32,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -59,6 +60,18 @@ final class PenguinFloatMenu {
     }
 
     private static final int MIN_ALPHA_PERCENT = 30;
+    // COS popup list: content-measured width within 196-256dp, anchored 8dp into the window.
+    private static final float CORNER_DP = 24f;
+    private static final float MIN_WIDTH_DP = 196f;
+    private static final float MAX_WIDTH_DP = 256f;
+    private static final float ANCHOR_DP = 8f;
+    private static final float EDGE_MARGIN_DP = 16f;
+    private static final float SHADOW_PAD_DP = 12f;
+    // Scale response 0.40 / bounce 0.20, opacity 0.27 / 0; close opacity 0.23 / 0.
+    private static final float OPEN_STIFFNESS = 246.74f;
+    private static final float OPEN_DAMPING = 0.8f;
+    private static final float ALPHA_STIFFNESS = 541.53f;
+    private static final float CLOSE_STIFFNESS = 746.27f;
 
     private final Context mContext;
     private final WindowManager mWindowManager;
@@ -70,7 +83,9 @@ final class PenguinFloatMenu {
 
     private FrameLayout mRoot;
     private LinearLayout mCard;
+    private LinearLayout mList;
     private boolean mDismissed;
+    private final java.util.ArrayList<SpringAnimation> mAnims = new java.util.ArrayList<>();
 
     PenguinFloatMenu(Context context, int taskId, boolean canSwap, float alpha,
             Listener listener) {
@@ -91,17 +106,32 @@ final class PenguinFloatMenu {
         return Math.round(v * mDensity);
     }
 
-    void show(Rect taskBounds, int displayWidth, int displayHeight) {
+    /**
+     * Opens the menu over the top of the window, growing out of its handle, sized to the
+     * window and kept inside {@code stable}.
+     */
+    void show(Rect window, Rect stable) {
         mRoot = new FrameLayout(mContext);
+        mRoot.setClipChildren(false);
         mCard = new LinearLayout(mContext);
         mCard.setOrientation(LinearLayout.VERTICAL);
         final GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xF2242628);
-        bg.setCornerRadius(dp(22));
+        bg.setCornerRadius(dp(CORNER_DP));
         mCard.setBackground(bg);
         mCard.setPadding(0, dp(8), 0, dp(8));
         mCard.setElevation(dp(8));
         mCard.setClipToOutline(true);
+        // Rows scroll when the screen is too short for all of them (landscape, large fonts).
+        final ScrollView scroll = new ScrollView(mContext);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        mList = new LinearLayout(mContext);
+        mList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(mList, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        mCard.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addRow(R.drawable.penguin_float_ic_fullscreen, R.string.penguin_float_fullscreen,
                 ACTION_FULLSCREEN);
@@ -116,30 +146,54 @@ final class PenguinFloatMenu {
         final View transparency = makeRow(R.drawable.penguin_float_ic_transparency,
                 R.string.penguin_float_transparency);
         transparency.setOnClickListener(v -> showTransparency());
-        mCard.addView(transparency);
+        mList.addView(transparency);
 
-        final int width = Math.max(dp(218), Math.min(dp(260), taskBounds.width() + dp(12)));
+        final int margin = dp(EDGE_MARGIN_DP);
+        final int pad = dp(SHADOW_PAD_DP);
+        // Sized by its labels, like COS's popup list.
+        mCard.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        final int width = Math.min(stable.width() - 2 * margin, Math.min(dp(MAX_WIDTH_DP),
+                Math.max(dp(MIN_WIDTH_DP), mCard.getMeasuredWidth())));
+        mCard.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        final int height = Math.min(mCard.getMeasuredHeight(), stable.height() - 2 * margin);
+
         final FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(width,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        final int pad = dp(12);
+                height < mCard.getMeasuredHeight() ? height : ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.setMargins(pad, pad, pad, pad);
         mRoot.addView(mCard, cardLp);
 
-        int x = taskBounds.left - pad;
-        x = Math.max(-pad, Math.min(x, displayWidth - width - pad));
-        int y = taskBounds.top - pad + dp(4);
-        y = Math.max(0, Math.min(y, displayHeight - dp(360)));
+        // Anchor just inside the top centre of the window, kept clear of the screen edges.
+        final int ax = Math.max(stable.left + margin + width / 2,
+                Math.min(window.centerX(), stable.right - margin - width / 2));
+        final int ay = Math.min(window.top + dp(ANCHOR_DP), stable.bottom - margin);
+        final int left = ax - width / 2;
+        // Below the anchor if it fits, else above it, else as high as allowed.
+        final boolean below = ay + height <= stable.bottom - margin;
+        int top;
+        if (below) {
+            top = Math.max(ay, stable.top + margin);
+        } else if (ay - height >= stable.top + margin) {
+            top = ay - height;
+        } else {
+            top = stable.top + margin;
+        }
 
         final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                x, y, WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
+                width + 2 * pad, height + 2 * pad,
+                left - pad, top - pad, WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.LEFT | Gravity.TOP;
         lp.setTitle("PenguinFloatMenu");
         lp.setTrustedOverlay();
+        lp.setFitInsetsTypes(0);
+        lp.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         lp.windowAnimations = 0;
 
         mRoot.setOnTouchListener((v, e) -> {
@@ -154,19 +208,20 @@ final class PenguinFloatMenu {
         if (vri != null) {
             final BackgroundBlurDrawable blur = vri.createBackgroundBlurDrawable();
             blur.setBlurRadius(dp(28));
-            blur.setCornerRadius(dp(22));
-            blur.setColor(0xB31C1D1F);
+            blur.setCornerRadius(dp(CORNER_DP));
+            blur.setColor(0xB3262626);
             mCard.setBackground(blur);
         }
 
-        mCard.setPivotX(Math.min(width, taskBounds.width()) / 2f);
-        mCard.setPivotY(0f);
-        mCard.setScaleX(0.2f);
-        mCard.setScaleY(0.05f);
+        // Grow out of the handle at the top centre of the window.
+        mCard.setPivotX(Math.max(0, Math.min(width, window.centerX() - left)));
+        mCard.setPivotY(below ? 0 : height);
+        mCard.setScaleX(0.5f);
+        mCard.setScaleY(0.5f);
         mCard.setAlpha(0f);
-        spring(mCard, DynamicAnimation.SCALE_X, 1f);
-        spring(mCard, DynamicAnimation.SCALE_Y, 1f);
-        mCard.animate().alpha(1f).setDuration(140).start();
+        run(mCard, DynamicAnimation.SCALE_X, 1f);
+        run(mCard, DynamicAnimation.SCALE_Y, 1f);
+        run(mCard, DynamicAnimation.ALPHA, 1f, ALPHA_STIFFNESS, 1f);
     }
 
     static void spring(View v, DynamicAnimation.ViewProperty property, float to) {
@@ -175,21 +230,39 @@ final class PenguinFloatMenu {
         anim.start();
     }
 
+    private SpringAnimation run(View v, DynamicAnimation.ViewProperty property, float to) {
+        return run(v, property, to, OPEN_STIFFNESS, OPEN_DAMPING);
+    }
+
+    private SpringAnimation run(View v, DynamicAnimation.ViewProperty property, float to,
+            float stiffness, float damping) {
+        final SpringAnimation anim = new SpringAnimation(v, property, to);
+        anim.getSpring().setDampingRatio(damping).setStiffness(stiffness);
+        if (property == DynamicAnimation.ALPHA) {
+            anim.setMinimumVisibleChange(DynamicAnimation.MIN_VISIBLE_CHANGE_ALPHA);
+        } else {
+            anim.setMinimumVisibleChange(DynamicAnimation.MIN_VISIBLE_CHANGE_SCALE);
+        }
+        anim.start();
+        mAnims.add(anim);
+        return anim;
+    }
+
     private void addRow(int icon, int label, int action) {
         final View row = makeRow(icon, label);
         row.setOnClickListener(v -> {
             dismiss();
             mListener.onAction(mTaskId, action);
         });
-        mCard.addView(row);
+        mList.addView(row);
     }
 
     private View makeRow(int icon, int label) {
         final LinearLayout row = new LinearLayout(mContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), 0, dp(16), 0);
-        row.setMinimumHeight(dp(42));
+        row.setPadding(dp(20), dp(8), dp(20), dp(8));
+        row.setMinimumHeight(dp(40));
         final TypedValue ripple = new TypedValue();
         mContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple,
                 true);
@@ -198,27 +271,29 @@ final class PenguinFloatMenu {
         final ImageView iv = new ImageView(mContext);
         iv.setImageResource(icon);
         iv.setImageTintList(ColorStateList.valueOf(Color.WHITE));
-        row.addView(iv, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        row.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
 
         final TextView tv = new TextView(mContext);
         tv.setText(label);
         tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setSingleLine(true);
         final LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.setMarginStart(dp(14));
+        tlp.setMarginStart(dp(12));
         row.addView(tv, tlp);
         return row;
     }
 
     private void addDivider() {
         final View d = new View(mContext);
-        d.setBackgroundColor(0x24FFFFFF);
+        d.setBackgroundColor(0x33FFFFFF);
+        final int line = Math.max(1, dp(0.33f));
         final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.7f)));
-        lp.setMargins(dp(18), dp(6), dp(18), dp(6));
-        mCard.addView(d, lp);
+                ViewGroup.LayoutParams.MATCH_PARENT, line);
+        final int gap = (dp(12) - line) / 2;
+        lp.setMargins(dp(20), gap, dp(20), gap);
+        mList.addView(d, lp);
     }
 
     private void showTransparency() {
@@ -256,21 +331,29 @@ final class PenguinFloatMenu {
 
         mCard.setScaleX(0.92f);
         mCard.setScaleY(0.92f);
-        spring(mCard, DynamicAnimation.SCALE_X, 1f);
-        spring(mCard, DynamicAnimation.SCALE_Y, 1f);
+        run(mCard, DynamicAnimation.SCALE_X, 1f);
+        run(mCard, DynamicAnimation.SCALE_Y, 1f);
     }
 
     void dismiss() {
         if (mDismissed) return;
         mDismissed = true;
+        mListener.onDismissed();
         final View root = mRoot;
         if (root == null) return;
-        mCard.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(120)
-                .withEndAction(() -> {
-                    if (root.isAttachedToWindow()) {
-                        mWindowManager.removeViewImmediate(root);
-                    }
-                }).start();
-        mListener.onDismissed();
+        final Runnable remove = () -> {
+            if (root.isAttachedToWindow()) {
+                mWindowManager.removeViewImmediate(root);
+            }
+        };
+        // Shrink back into the handle; the window goes whether or not the springs finish.
+        for (SpringAnimation anim : mAnims) anim.cancel();
+        mAnims.clear();
+        final SpringAnimation fade = run(mCard, DynamicAnimation.ALPHA, 0f,
+                CLOSE_STIFFNESS, 1f);
+        fade.addEndListener((a, canceled, value, velocity) -> remove.run());
+        run(mCard, DynamicAnimation.SCALE_X, 0.9f, CLOSE_STIFFNESS, 1f);
+        run(mCard, DynamicAnimation.SCALE_Y, 0.9f, CLOSE_STIFFNESS, 1f);
+        root.postDelayed(remove, 500);
     }
 }
