@@ -69,6 +69,7 @@ class FreeformFallbackTransitionObserver(
             // Ignore change if task is pinned or associated with a desk already.
             if (
                 repository.isActiveTask(taskInfo.taskId) ||
+                    deskTasksController.isPenguinFloat(taskInfo) ||
                     pinnedLayerController.orElse(null)?.isPinned(taskInfo.taskId) ?: false
             ) {
                 continue

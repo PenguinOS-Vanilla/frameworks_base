@@ -193,6 +193,7 @@ import com.android.wm.shell.windowdecor.DragPositioningCallbackUtility
 import com.android.wm.shell.windowdecor.MoveToDesktopAnimator
 import com.android.wm.shell.windowdecor.OnTaskRepositionAnimationListener
 import com.android.wm.shell.windowdecor.OnTaskResizeAnimationListener
+import com.android.wm.shell.windowdecor.PenguinFloatTasks
 import com.android.wm.shell.windowdecor.extension.isFullscreen
 import com.android.wm.shell.windowdecor.extension.isMultiWindow
 import com.android.wm.shell.windowdecor.extension.requestingImmersive
@@ -504,6 +505,13 @@ class DesktopTasksController(
     }
 
     /** Returns whether the given display has an active desk. */
+    /** Whether [task] floats: freeform while no desk is active, with floating windows on. */
+    fun isPenguinFloat(task: TaskInfo): Boolean =
+        task.isFreeform &&
+            PenguinFloatTasks.isEnabled(context) &&
+            !isAnyDeskActive(task.displayId, task.userId) &&
+            userRepositories.getProfile(task.userId).getDeskIdForTask(task.taskId) == null
+
     @JvmOverloads
     @Deprecated(
         message = "",
@@ -3895,6 +3903,11 @@ class DesktopTasksController(
                 // Only handle fullscreen or freeform tasks
                 !triggerTask.isFullscreen && !triggerTask.isFreeform -> {
                     reason = "windowingMode not handled (${triggerTask.windowingMode})"
+                    false
+                }
+                // No desk is active, so it floats instead of opening one.
+                isPenguinFloat(triggerTask) -> {
+                    reason = "floating window outside a desk"
                     false
                 }
                 // Ignore windowing layer requests.

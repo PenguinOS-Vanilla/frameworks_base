@@ -32,6 +32,7 @@ import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.sysui.ShellController
+import com.android.wm.shell.windowdecor.PenguinFloatTasks
 
 /** Manages tasks handling specific to Android Desktop Mode. */
 class DesktopTaskChangeListener(
@@ -416,7 +417,9 @@ class DesktopTaskChangeListener(
     }
 
     private fun isDesktopTask(taskInfo: RunningTaskInfo): Boolean =
-        taskInfo.isFreeform && !isTaskPinned(taskInfo)
+        taskInfo.isFreeform &&
+            !isTaskPinned(taskInfo) &&
+            !PenguinFloatTasks.isOutsideDesk(taskInfo)
 
     private fun isTaskPinned(taskInfo: RunningTaskInfo) =
         pinnedController?.isPinned(taskInfo.taskId) ?: false

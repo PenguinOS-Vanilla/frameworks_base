@@ -38,7 +38,8 @@ public class PenguinFloatDecorViewModel implements WindowDecorViewModel {
 
     private boolean isFloating(RunningTaskInfo taskInfo) {
         return taskInfo.isFreeform()
-                && !mDesktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId);
+                && (!mDesktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId)
+                        || PenguinFloatTasks.isOutsideDesk(taskInfo));
     }
 
     private boolean ownedByFloat(RunningTaskInfo taskInfo) {
