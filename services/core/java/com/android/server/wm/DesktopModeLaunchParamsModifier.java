@@ -117,8 +117,11 @@ class DesktopModeLaunchParamsModifier extends DefaultLaunchParamsModifier {
         }
 
         boolean hasLaunchWindowingMode = false;
+        // Floating windows do not mean the display is in desktop mode.
         final boolean inDesktopMode = suggestedDisplayArea.inFreeformWindowingMode()
-                || suggestedDisplayArea.getTopMostVisibleFreeformActivity() != null;
+                || suggestedDisplayArea.getActivity(r -> r.isVisible()
+                        && r.inFreeformWindowingMode() && !isFloatingWindow(r),
+                        true /* traverseTopToBottom */) != null;
         appendLog("inDesktopMode=" + inDesktopMode);
         if (task == null && (isRequestingFreeformWindowMode(null, options) || inDesktopMode)) {
             if (activity != null) {
@@ -324,6 +327,11 @@ class DesktopModeLaunchParamsModifier extends DefaultLaunchParamsModifier {
             return RESULT_DONE;
         }
         return RESULT_CONTINUE;
+    }
+
+    private static boolean isFloatingWindow(@NonNull ActivityRecord r) {
+        final Task rootTask = r.getRootTask();
+        return rootTask != null && rootTask.isAlwaysOnTop();
     }
 
     /**
