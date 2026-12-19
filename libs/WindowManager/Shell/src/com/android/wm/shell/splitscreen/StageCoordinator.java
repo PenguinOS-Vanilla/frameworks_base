@@ -30,6 +30,7 @@ import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.view.WindowManager.TRANSIT_KEYGUARD_OCCLUDE;
+import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.window.TransitionInfo.FLAG_IS_DISPLAY;
@@ -277,6 +278,8 @@ public class StageCoordinator extends StageCoordinatorAbstract {
      */
     @VisibleForTesting
     RunningTaskInfo mSplitRootTaskInfo;
+    /** Null when flexible split is on. */
+    @Nullable private PenguinThirdPane mThirdPane;
 
     private WindowContainerToken mRootTaskToken;
     private SurfaceControl mRootTaskLeash;
@@ -518,6 +521,10 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         mDisplayController = displayController;
         mPenguinPanes = new PenguinSplitPanes(mContext, this, mTaskOrganizer, mDisplayController,
                 mainExecutor);
+        if (!enableFlexibleSplit()) {
+            mThirdPane = new PenguinThirdPane(mContext, mTaskOrganizer, mDisplayId, mSyncQueue,
+                    iconProvider, mWindowDecorViewModel, mBubbleController, this);
+        }
         mDisplayImeController = displayImeController;
         mDisplayInsetsController = displayInsetsController;
         mTransactionPool = transactionPool;
@@ -751,7 +758,8 @@ public class StageCoordinator extends StageCoordinatorAbstract {
             return mStageOrderOperator.getActiveStages().stream()
                     .anyMatch((stage) -> stage.isRootTaskId(taskId));
         } else {
-            return mMainStage.isRootTaskId(taskId) || mSideStage.isRootTaskId(taskId);
+            return mMainStage.isRootTaskId(taskId) || mSideStage.isRootTaskId(taskId)
+                    || (mThirdPane != null && mThirdPane.isRootTaskId(taskId));
         }
     }
 
@@ -2077,6 +2085,10 @@ public class StageCoordinator extends StageCoordinatorAbstract {
             @NonNull WindowContainerTransaction wct, @ExitReason int exitReason) {
         if (!isSplitActive()) return;
         if (mPenguinPanes != null) mPenguinPanes.dismissMenu();
+        if (mThirdPane != null && mThirdPane.isAttached()) {
+            mThirdPane.mStage.removeAllTasks(wct, false /* toTop */,
+                    getNewParentTokenForStage(mThirdPane.mStage, mRootTDAOrganizer));
+        }
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "prepareExitSplitScreen: stageToTop=%s reason=%s",
                 stageTypeToString(stageToTop), exitReasonToString(exitReason));
         if (enableFlexibleSplit()) {
@@ -2759,6 +2771,7 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         } else {
             // TODO: consider support 3 splits
         }
+        attachThirdPane();
     }
 
     @Override
@@ -2989,13 +3002,113 @@ public class StageCoordinator extends StageCoordinatorAbstract {
                 mSplitLayout.calculateCurrentSnapPosition());
     }
 
+    void attachThirdPane() {
+        if (mThirdPane == null || mThirdPane.isAttached() || mSplitRootTaskInfo == null
+                || !mMainStage.mHasRootTask || !mSideStage.mHasRootTask) {
+            return;
+        }
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        mThirdPane.attach(mSplitRootTaskInfo, wct);
+        if (!wct.isEmpty()) mSyncQueue.queue(wct);
+    }
+
+    void relayoutThirdPane() {
+        if (mSplitLayout == null || !isSplitActive()) return;
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        updateWindowBounds(mSplitLayout, wct);
+        applyThirdPaneTransaction(wct);
+    }
+
+    void postRelayoutThirdPane() {
+        mMainExecutor.execute(this::relayoutThirdPane);
+    }
+
+    void applyThirdPaneTransaction(@NonNull WindowContainerTransaction wct) {
+        if (!wct.isEmpty()) mSyncQueue.queue(wct);
+        mSyncQueue.runInSync(t -> {
+            if (mSplitLayout != null) updateSurfaceBounds(mSplitLayout, t, false);
+        });
+    }
+
+    boolean canAddThirdPane() {
+        return mThirdPane != null && mThirdPane.isAttached() && mThirdPane.isSupported()
+                && isSplitActive() && isSplitScreenVisible() && !mThirdPane.isActive();
+    }
+
+    boolean hasThirdPane() {
+        return mThirdPane != null && mThirdPane.isActive();
+    }
+
+    @Nullable
+    PenguinThirdPane getThirdPane() {
+        return mThirdPane;
+    }
+
+    /** A running task moves in, a recent one restarts, else {@code intent} launches. */
+    boolean addThirdPaneApp(int taskId, @Nullable PendingIntent intent,
+            @Nullable WindowContainerTransaction base) {
+        final boolean replacing = hasThirdPane();
+        if (!replacing && !canAddThirdPane()) return false;
+        final WindowContainerTransaction wct =
+                base != null ? base : new WindowContainerTransaction();
+        final int oldTaskId = replacing ? mThirdPane.getTopTaskId() : INVALID_TASK_ID;
+        final RunningTaskInfo running = taskId != INVALID_TASK_ID
+                ? mTaskOrganizer.getRunningTaskInfo(taskId) : null;
+        final Bundle opts = new Bundle();
+        addActivityOptions(opts, mThirdPane.mStage);
+        if (running != null) {
+            mThirdPane.mStage.addTask(running, wct);
+        } else if (taskId != INVALID_TASK_ID) {
+            wct.startTask(taskId, opts);
+        } else if (intent != null) {
+            wct.sendPendingIntent(intent, null /* fillInIntent */, opts);
+        } else {
+            return false;
+        }
+        if (oldTaskId != INVALID_TASK_ID && oldTaskId != taskId) {
+            mThirdPane.mStage.evictChild(wct, oldTaskId, "replaced");
+        }
+        mThirdPane.setAdding(true);
+        updateWindowBounds(mSplitLayout, wct);
+        mTransitions.startTransition(running != null ? TRANSIT_TO_FRONT : TRANSIT_OPEN, wct,
+                null /* handler */);
+        // A launch may never show up.
+        mMainExecutor.executeDelayed(() -> {
+            if (mThirdPane.setAdding(false)) relayoutThirdPane();
+        }, 3000);
+        return true;
+    }
+
+    void setThirdPaneLayout(int layout) {
+        if (mThirdPane == null || !mThirdPane.isActive() || mSplitLayout == null) return;
+        mThirdPane.setLayout(layout);
+        mSplitLayout.snapToThirds(layout == PenguinThirdPane.LAYOUT_ROW);
+        relayoutThirdPane();
+    }
+
     /** Takes a split app out as a floating window over the other app, which goes full screen. */
     void moveSplitTaskToFloat(int taskId, @NonNull Rect bounds) {
         final RunningTaskInfo task = mTaskOrganizer.getRunningTaskInfo(taskId);
         final int stage = getCurrentStageTypeOfTask(taskId);
-        if (!isSplitActive() || task == null || stage == STAGE_TYPE_UNDEFINED) return;
-        final int otherStage = stage == STAGE_TYPE_MAIN ? STAGE_TYPE_SIDE : STAGE_TYPE_MAIN;
+        if (!isSplitActive() || task == null) return;
+        if (mThirdPane != null && mThirdPane.containsTask(taskId)) {
+            moveThirdPaneTaskOut(task, bounds);
+            return;
+        }
+        if (stage == STAGE_TYPE_UNDEFINED) return;
         final WindowContainerTransaction wct = new WindowContainerTransaction();
+        if (mThirdPane != null
+                && mThirdPane.moveInto(stage == STAGE_TYPE_MAIN ? mMainStage : mSideStage, wct)) {
+            // The third app takes this one's place.
+            wct.reparent(task.token, null /* parent */, true /* onTop */);
+            wct.setWindowingMode(task.token, WINDOWING_MODE_FREEFORM);
+            wct.setBounds(task.token, bounds);
+            wct.setAlwaysOnTop(task.token, true);
+            updateWindowBounds(mSplitLayout, wct);
+            mTransitions.startTransition(TRANSIT_CHANGE, wct, null /* handler */);
+            return;
+        }
+        final int otherStage = stage == STAGE_TYPE_MAIN ? STAGE_TYPE_SIDE : STAGE_TYPE_MAIN;
         prepareExitSplitScreen(otherStage, wct, EXIT_REASON_DESKTOP_MODE);
         wct.setWindowingMode(task.token, WINDOWING_MODE_FREEFORM);
         wct.setBounds(task.token, bounds);
@@ -3003,6 +3116,25 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         wct.reorder(task.token, true);
         mSplitTransitions.startDismissTransition(wct, this, otherStage, EXIT_REASON_DESKTOP_MODE);
         setSideStagePosition(SPLIT_POSITION_BOTTOM_OR_RIGHT, null);
+    }
+
+    /** Floats at {@code bounds}, or goes full screen when null. */
+    void moveThirdPaneTaskOut(@NonNull RunningTaskInfo task, @Nullable Rect bounds) {
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        if (bounds == null) {
+            prepareExitSplitScreen(STAGE_TYPE_MAIN, wct, EXIT_REASON_FULLSCREEN_REQUEST);
+            wct.reorder(task.token, true /* onTop */);
+            mSplitTransitions.startDismissTransition(wct, this, STAGE_TYPE_MAIN,
+                    EXIT_REASON_FULLSCREEN_REQUEST);
+            return;
+        }
+        mThirdPane.markLeaving();
+        wct.reparent(task.token, null /* parent */, true /* onTop */);
+        wct.setWindowingMode(task.token, WINDOWING_MODE_FREEFORM);
+        wct.setBounds(task.token, bounds);
+        wct.setAlwaysOnTop(task.token, true);
+        updateWindowBounds(mSplitLayout, wct);
+        mTransitions.startTransition(TRANSIT_CHANGE, wct, null /* handler */);
     }
 
     /** Gives the top or left app (or the other one) the larger share, or evens them out. */
@@ -3142,6 +3274,10 @@ public class StageCoordinator extends StageCoordinatorAbstract {
             mPenguinPanes.applyInsets(wct, topLeftStage, layout.getTopLeftBounds());
             mPenguinPanes.applyInsets(wct, bottomRightStage, layout.getBottomRightBounds());
         }
+        if (mThirdPane != null) {
+            updated |= mThirdPane.applyBounds(wct, layout, topLeftStage, bottomRightStage,
+                    mPenguinPanes);
+        }
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "updateWindowBounds: topLeftStage=%s bottomRightStage=%s",
                 layout.getTopLeftBounds(), layout.getBottomRightBounds());
         return updated;
@@ -3169,6 +3305,10 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         if (mPenguinPanes != null && panesLayout != null) {
             mPenguinPanes.position(t, topLeftStage, panesLayout.getTopLeftBounds());
             mPenguinPanes.position(t, bottomRightStage, panesLayout.getBottomRightBounds());
+        }
+        if (mThirdPane != null && panesLayout != null) {
+            mThirdPane.applySurfaces(t, panesLayout, topLeftStage, bottomRightStage,
+                    mPenguinPanes);
         }
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN,
                 "updateSurfaceBounds: topLeftStage=%s bottomRightStage=%s",
@@ -3479,7 +3619,11 @@ public class StageCoordinator extends StageCoordinatorAbstract {
                     primaryStage.getChildCount(), secondaryStage.getChildCount());
             out = new WindowContainerTransaction();
             if (endStage != null) {
-                if (isClosingType(type) && endStage.getChildCount() == 1) {
+                if (isClosingType(type) && endStage.getChildCount() == 1
+                        && mThirdPane != null && mThirdPane.moveInto(endStage, out)) {
+                    // The third app takes the closing one's place.
+                    updateWindowBounds(mSplitLayout, out);
+                } else if (isClosingType(type) && endStage.getChildCount() == 1) {
                     // Dismiss split if the last task in one of the stages is going away
                     // The top should be the opposite side that is closing:
                     int dismissTop = getStageType(endStage) == STAGE_TYPE_MAIN
@@ -4434,6 +4578,15 @@ public class StageCoordinator extends StageCoordinatorAbstract {
             return CloseTaskResult.NO_TASK_INFO;
         }
 
+        if (mThirdPane != null && mThirdPane.containsTask(taskId)) {
+            final WindowContainerTransaction wct = new WindowContainerTransaction();
+            wct.removeTask(taskInfo.token);
+            mThirdPane.markLeaving();
+            updateWindowBounds(mSplitLayout, wct);
+            mTransitions.startTransition(TRANSIT_CLOSE, wct, null);
+            return CloseTaskResult.CLOSED_TASK_SPLIT_REMAINED;
+        }
+
         final StageTaskListener stage = getStageOfTaskByParent(taskInfo);
         if (stage == null) {
             ProtoLog.w(WM_SHELL_SPLIT_SCREEN, "closeTask: taskId=%d: %s", taskId,
@@ -4462,6 +4615,12 @@ public class StageCoordinator extends StageCoordinatorAbstract {
             return CloseTaskResult.CLOSED_TASK_SPLIT_REMAINED;
         }
 
+        if (mThirdPane != null && mThirdPane.moveInto(stage, wct)) {
+            // The third app takes the closing one's place.
+            updateWindowBounds(mSplitLayout, wct);
+            mTransitions.startTransition(TRANSIT_CLOSE, wct, null);
+            return CloseTaskResult.CLOSED_TASK_SPLIT_REMAINED;
+        }
         mSplitLayout.flingDividerToDismiss(
                 /* toEnd= */ closingStagePosition == SPLIT_POSITION_BOTTOM_OR_RIGHT,
                 EXIT_REASON_APP_FINISHED, wct);

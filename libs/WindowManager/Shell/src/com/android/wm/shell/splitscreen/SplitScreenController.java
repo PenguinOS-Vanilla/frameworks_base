@@ -551,6 +551,11 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
         enterSplitScreen(taskId, leftOrTop, new WindowContainerTransaction());
     }
 
+    /** Returns false when split screen cannot take a third app. */
+    public boolean addThirdApp(int taskId, WindowContainerTransaction wct) {
+        return mStageCoordinator.addThirdPaneApp(taskId, null /* intent */, wct);
+    }
+
     public void enterSplitScreen(int taskId, boolean leftOrTop, WindowContainerTransaction wct) {
         final int stagePosition =
                 leftOrTop ? SPLIT_POSITION_TOP_OR_LEFT : SPLIT_POSITION_BOTTOM_OR_RIGHT;

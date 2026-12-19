@@ -74,6 +74,7 @@ import com.android.wm.shell.windowdecor.PenguinFloatMenu;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * ColorOS style split screen panes: each app gets a "..." handle at its top, in space kept
@@ -158,6 +159,11 @@ final class PenguinSplitPanes {
         }
     }
 
+    void hide(SurfaceControl.Transaction t, StageTaskListener stage) {
+        final Handle handle = mHandles.get(stage);
+        if (handle != null && handle.mLeash != null) t.hide(handle.mLeash);
+    }
+
     /** Sends the two split apps to the launcher to save as an app group. */
     void saveAppGroup(StageTaskListener topLeft, StageTaskListener bottomRight,
             int snapPosition) {
@@ -227,6 +233,11 @@ final class PenguinSplitPanes {
         if (handle.mStage.mRootTaskInfo == null) return;
         final int taskId = handle.mStage.getTopVisibleChildTaskId();
         if (taskId == INVALID_TASK_ID) return;
+        final PenguinThirdPane third = mCoordinator.getThirdPane();
+        if (third != null && handle.mStage == third.mStage) {
+            showThirdMenu(handle, taskId);
+            return;
+        }
         final boolean topLeft = mCoordinator.getTopLeftStage() == handle.mStage;
         final StageTaskListener other = topLeft
                 ? mCoordinator.getBottomRightStage() : mCoordinator.getTopLeftStage();
@@ -238,26 +249,104 @@ final class PenguinSplitPanes {
                 other.mRootTaskInfo.configuration.windowConfiguration.getBounds(),
                 new Rect(0, 0, display.width(), display.height()),
                 Math.round(24 * mContext.getResources().getDisplayMetrics().density));
-        final List<PenguinFloatMenu.Item> items = List.of(
-                new PenguinFloatMenu.Item(R.drawable.penguin_float_ic_fullscreen,
-                        mContext.getText(R.string.penguin_float_fullscreen),
-                        () -> mCoordinator.dismissSplitScreen(taskId,
-                                EXIT_REASON_FULLSCREEN_REQUEST)),
-                new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_float,
-                        mContext.getText(R.string.penguin_split_float),
-                        () -> toFloat(handle, taskId)),
-                new PenguinFloatMenu.Item(expanded ? R.drawable.penguin_split_ic_shrink
-                        : R.drawable.penguin_split_ic_expand,
-                        mContext.getText(expanded ? R.string.penguin_split_shrink
-                                : R.string.penguin_split_expand),
-                        () -> mCoordinator.setSplitSideExpanded(topLeft, !expanded)),
-                new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_switch,
-                        mContext.getText(R.string.penguin_split_switch),
-                        () -> showSwitchMenu(handle, taskId, topLeft)),
-                new PenguinFloatMenu.Item(R.drawable.penguin_float_ic_close,
-                        mContext.getText(R.string.penguin_float_close),
-                        () -> mCoordinator.closeTask(taskId)));
+        final boolean threeApps = mCoordinator.hasThirdPane();
+        final List<PenguinFloatMenu.Item> items = new ArrayList<>();
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_float_ic_fullscreen,
+                mContext.getText(R.string.penguin_float_fullscreen),
+                () -> mCoordinator.dismissSplitScreen(taskId, EXIT_REASON_FULLSCREEN_REQUEST)));
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_float,
+                mContext.getText(R.string.penguin_split_float),
+                () -> toFloat(handle, taskId)));
+        if (!threeApps) {
+            items.add(new PenguinFloatMenu.Item(expanded ? R.drawable.penguin_split_ic_shrink
+                    : R.drawable.penguin_split_ic_expand,
+                    mContext.getText(expanded ? R.string.penguin_split_shrink
+                            : R.string.penguin_split_expand),
+                    () -> mCoordinator.setSplitSideExpanded(topLeft, !expanded)));
+        }
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_switch,
+                mContext.getText(R.string.penguin_split_switch),
+                () -> showSwitchMenu(handle, taskId, topLeft)));
+        if (mCoordinator.canAddThirdPane()) {
+            items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_add,
+                    mContext.getText(R.string.penguin_split_add_app),
+                    () -> showAddMenu(handle)));
+        }
+        if (threeApps) {
+            items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_layout,
+                    mContext.getText(R.string.penguin_split_layout),
+                    () -> showLayoutMenu(handle)));
+        }
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_float_ic_close,
+                mContext.getText(R.string.penguin_float_close),
+                () -> mCoordinator.closeTask(taskId)));
         showMenu(handle, items);
+    }
+
+    private void showThirdMenu(Handle handle, int taskId) {
+        final List<PenguinFloatMenu.Item> items = new ArrayList<>();
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_float_ic_fullscreen,
+                mContext.getText(R.string.penguin_float_fullscreen), () -> {
+                    final RunningTaskInfo task = mTaskOrganizer.getRunningTaskInfo(taskId);
+                    if (task != null) mCoordinator.moveThirdPaneTaskOut(task, null);
+                }));
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_float,
+                mContext.getText(R.string.penguin_split_float),
+                () -> toFloat(handle, taskId)));
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_switch,
+                mContext.getText(R.string.penguin_split_switch),
+                () -> showAppGrid(handle, taskId, app -> addThird(app))));
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_layout,
+                mContext.getText(R.string.penguin_split_layout),
+                () -> showLayoutMenu(handle)));
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_float_ic_close,
+                mContext.getText(R.string.penguin_float_close),
+                () -> mCoordinator.closeTask(taskId)));
+        showMenu(handle, items);
+    }
+
+    private void showAddMenu(Handle handle) {
+        showAppGrid(handle, INVALID_TASK_ID, this::addThird);
+    }
+
+    private void addThird(AppEntry app) {
+        PendingIntent intent = null;
+        if (app.mTaskId == INVALID_TASK_ID) {
+            intent = PendingIntent.getActivityAsUser(mContext, 0 /* requestCode */,
+                    Intent.makeMainActivity(app.mComponent).addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK
+                                    | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                    null /* options */, app.mUser);
+        }
+        mCoordinator.addThirdPaneApp(app.mTaskId, intent, null /* base */);
+    }
+
+    private void showLayoutMenu(Handle handle) {
+        final DisplayLayout display =
+                mDisplayController.getDisplayLayout(handle.mStage.mRootTaskInfo.displayId);
+        final boolean landscape = display != null && display.width() > display.height();
+        final List<PenguinFloatMenu.Item> items = new ArrayList<>();
+        items.add(layoutItem(PenguinThirdPane.LAYOUT_ROW, landscape
+                ? R.drawable.penguin_split_ic_layout_columns
+                : R.drawable.penguin_split_ic_layout_rows,
+                R.string.penguin_split_layout_row));
+        items.add(layoutItem(PenguinThirdPane.LAYOUT_ONE_TWO, landscape
+                ? R.drawable.penguin_split_ic_layout_left_one
+                : R.drawable.penguin_split_ic_layout_top_one,
+                landscape ? R.string.penguin_split_layout_left_one
+                        : R.string.penguin_split_layout_top_one));
+        items.add(layoutItem(PenguinThirdPane.LAYOUT_TWO_ONE, landscape
+                ? R.drawable.penguin_split_ic_layout_right_one
+                : R.drawable.penguin_split_ic_layout_bottom_one,
+                landscape ? R.string.penguin_split_layout_right_one
+                        : R.string.penguin_split_layout_bottom_one));
+        showMenu(handle, items);
+    }
+
+    private PenguinFloatMenu.Item layoutItem(int layout, int icon, int label) {
+        return new PenguinFloatMenu.Item(icon, mContext.getText(label),
+                () -> mCoordinator.setThirdPaneLayout(layout));
     }
 
     /**
@@ -288,17 +377,27 @@ final class PenguinSplitPanes {
 
     /** Offers every app to put in place of the app in this pane, loaded off this thread. */
     private void showSwitchMenu(Handle handle, int taskId, boolean topLeft) {
-        final StageTaskListener other = topLeft
-                ? mCoordinator.getBottomRightStage() : mCoordinator.getTopLeftStage();
-        final int otherId = other != null ? other.getTopVisibleChildTaskId() : INVALID_TASK_ID;
-        final RunningTaskInfo current = mTaskOrganizer.getRunningTaskInfo(taskId);
-        final ComponentName currentApp = current != null ? component(current) : null;
         final int position = topLeft ? SPLIT_POSITION_TOP_OR_LEFT
                 : SPLIT_POSITION_BOTTOM_OR_RIGHT;
         final int displayId = handle.mStage.mRootTaskInfo.displayId;
+        showAppGrid(handle, taskId, app -> switchTo(app, position, displayId));
+    }
+
+    /** Shows the apps not in split screen yet. */
+    private void showAppGrid(Handle handle, int taskId, Consumer<AppEntry> onPick) {
+        final RunningTaskInfo current = taskId != INVALID_TASK_ID
+                ? mTaskOrganizer.getRunningTaskInfo(taskId) : null;
+        final ComponentName currentApp = current != null ? component(current) : null;
+        final List<Integer> shown = new ArrayList<>();
+        for (StageTaskListener stage : new StageTaskListener[] {mCoordinator.getTopLeftStage(),
+                mCoordinator.getBottomRightStage(), mCoordinator.getThirdPane() != null
+                        ? mCoordinator.getThirdPane().mStage : null}) {
+            final int id = stage != null ? stage.getTopVisibleChildTaskId() : INVALID_TASK_ID;
+            if (id != INVALID_TASK_ID) shown.add(id);
+        }
         final float density = mContext.getResources().getDisplayMetrics().density;
         AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
-            final List<AppEntry> apps = loadApps(currentApp, taskId, otherId, density);
+            final List<AppEntry> apps = loadApps(currentApp, shown, density);
             mMainExecutor.execute(() -> {
                 if (apps.isEmpty()) {
                     Toast.makeText(mContext, R.string.penguin_split_no_apps,
@@ -308,7 +407,7 @@ final class PenguinSplitPanes {
                 final List<PenguinFloatMenu.Item> items = new ArrayList<>();
                 for (AppEntry app : apps) {
                     items.add(new PenguinFloatMenu.Item(app.mIcon, app.mLabel,
-                            () -> switchTo(app, position, displayId)));
+                            () -> onPick.accept(app)));
                 }
                 closeMenu();
                 mMenu = PenguinFloatMenu.forGrid(mContext, items);
@@ -334,7 +433,7 @@ final class PenguinSplitPanes {
         }
     }
 
-    private List<AppEntry> loadApps(ComponentName currentApp, int taskId, int otherId,
+    private List<AppEntry> loadApps(ComponentName currentApp, List<Integer> shown,
             float density) {
         final LauncherApps launcherApps = mContext.getSystemService(LauncherApps.class);
         final UserManager userManager = mContext.getSystemService(UserManager.class);
@@ -357,7 +456,7 @@ final class PenguinSplitPanes {
                 .getRecentTasks(64, ActivityManager.RECENT_IGNORE_UNAVAILABLE,
                         ActivityManager.getCurrentUser());
         for (ActivityManager.RecentTaskInfo task : recents) {
-            if (task.taskId == taskId || task.taskId == otherId) continue;
+            if (shown.contains(task.taskId)) continue;
             if (task.getActivityType() != ACTIVITY_TYPE_STANDARD || !task.supportsMultiWindow) {
                 continue;
             }

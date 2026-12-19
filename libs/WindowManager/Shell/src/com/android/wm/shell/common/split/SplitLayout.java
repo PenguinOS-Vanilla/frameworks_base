@@ -965,6 +965,20 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         snapToTarget(mDividerPosition, target);
     }
 
+    /** Gives all three apps the same size, or puts the divider back in the middle. */
+    public void snapToThirds(boolean thirds) {
+        if (isCurrentlySwapping()) {
+            return;
+        }
+        final SnapTarget middle = mDividerSnapAlgorithm.getMiddleTarget();
+        SnapTarget target = middle;
+        if (thirds) {
+            final int span = mIsLeftRightSplit ? mRootBounds.width() : mRootBounds.height();
+            target = new SnapTarget((span - 2 * mDividerSize) / 3, SNAP_TO_NONE);
+        }
+        snapToTarget(mDividerPosition, target);
+    }
+
     /**
      * The divider position that expands one side: the larger snap target, or a 2:1 split when
      * there is only the middle one.

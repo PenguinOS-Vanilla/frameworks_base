@@ -98,4 +98,54 @@ class PenguinSplitTest {
     fun topInset_leftRightPanes_bothCoverStatusBar() {
         assertThat(PenguinSplitPanes.topInset(84, 0)).isEqualTo(84)
     }
+
+    private fun third(layout: Int, tl: Rect, br: Rect): Triple<Boolean, Rect, Rect> {
+        val host = Rect()
+        val third = Rect()
+        val hostTopLeft = PenguinThirdPane.computeLayout(layout, tl, br, host, third)
+        return Triple(hostTopLeft, host, third)
+    }
+
+    @Test
+    fun threeApps_rowInLandscape_threeEqualColumns() {
+        val (hostTopLeft, host, third) = third(PenguinThirdPane.LAYOUT_ROW,
+            Rect(0, 0, 989, 2120), Rect(1005, 0, 3000, 2120))
+        assertThat(hostTopLeft).isFalse()
+        assertThat(host).isEqualTo(Rect(1005, 0, 1994, 2120))
+        assertThat(third).isEqualTo(Rect(2010, 0, 3000, 2120))
+    }
+
+    @Test
+    fun threeApps_rowInPortrait_threeRows() {
+        val (_, host, third) = third(PenguinThirdPane.LAYOUT_ROW,
+            Rect(0, 0, 2120, 1492), Rect(0, 1508, 2120, 3000))
+        assertThat(host).isEqualTo(Rect(0, 1508, 2120, 2246))
+        assertThat(third).isEqualTo(Rect(0, 2262, 2120, 3000))
+    }
+
+    @Test
+    fun threeApps_oneOnTopInPortrait_twoSideBySideBelow() {
+        val (hostTopLeft, host, third) = third(PenguinThirdPane.LAYOUT_ONE_TWO,
+            Rect(0, 0, 2120, 1492), Rect(0, 1508, 2120, 3000))
+        assertThat(hostTopLeft).isFalse()
+        assertThat(host).isEqualTo(Rect(0, 1508, 1052, 3000))
+        assertThat(third).isEqualTo(Rect(1068, 1508, 2120, 3000))
+    }
+
+    @Test
+    fun threeApps_oneAtBottomInPortrait_twoSideBySideAbove() {
+        val (hostTopLeft, host, third) = third(PenguinThirdPane.LAYOUT_TWO_ONE,
+            Rect(0, 0, 2120, 1492), Rect(0, 1508, 2120, 3000))
+        assertThat(hostTopLeft).isTrue()
+        assertThat(host).isEqualTo(Rect(0, 0, 1052, 1492))
+        assertThat(third).isEqualTo(Rect(1068, 0, 2120, 1492))
+    }
+
+    @Test
+    fun threeApps_oneOnLeftInLandscape_twoStackedOnRight() {
+        val (_, host, third) = third(PenguinThirdPane.LAYOUT_ONE_TWO,
+            Rect(0, 0, 1492, 2120), Rect(1508, 0, 3000, 2120))
+        assertThat(host).isEqualTo(Rect(1508, 0, 3000, 1052))
+        assertThat(third).isEqualTo(Rect(1508, 1068, 3000, 2120))
+    }
 }

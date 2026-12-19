@@ -596,6 +596,7 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
                 resetFloatAlpha(taskId);
                 wct.setAlwaysOnTop(taskInfo.token, false);
                 wct.setBounds(taskInfo.token, null);
+                if (mSplitScreenController.addThirdApp(taskId, wct)) break;
                 mSplitScreenController.enterSplitScreen(taskId, true, wct);
                 break;
             }

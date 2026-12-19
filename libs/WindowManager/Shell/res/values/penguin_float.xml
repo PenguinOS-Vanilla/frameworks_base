@@ -38,6 +38,13 @@
     <string name="penguin_split_shrink">Shrink</string>
     <string name="penguin_split_switch">Switch app</string>
     <string name="penguin_split_no_apps">No other recent apps</string>
+    <string name="penguin_split_add_app">Add app</string>
+    <string name="penguin_split_layout">Layout</string>
+    <string name="penguin_split_layout_row">Three in a row</string>
+    <string name="penguin_split_layout_left_one">One on the left</string>
+    <string name="penguin_split_layout_right_one">One on the right</string>
+    <string name="penguin_split_layout_top_one">One on top</string>
+    <string name="penguin_split_layout_bottom_one">One at the bottom</string>
     <string name="penguin_float_transparency">Adjustable transparency</string>
     <style name="PenguinFloatBorder">
         <item name="borderStrokeWidth">1.5dp</item>
