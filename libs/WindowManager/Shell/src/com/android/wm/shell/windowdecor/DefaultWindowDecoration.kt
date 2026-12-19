@@ -784,7 +784,8 @@ constructor(
 
     private fun updateDragResizeListenerIfNeeded(prevContainerSurface: SurfaceControl?) {
         val taskPositionChanged = !taskInfo.positionInParent.equals(taskPositionInParent)
-        if (!taskInfo.isDragResizable(inFullImmersive)) {
+        // Not every decorated task has a container surface to take resize input on.
+        if (!taskInfo.isDragResizable(inFullImmersive) || decorationContainerSurface == null) {
             closeDragResizeListener()
             if (taskPositionChanged) {
                 // We still want to track caption bar's exclusion region on a non-resizeable task.
