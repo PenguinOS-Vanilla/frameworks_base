@@ -43,7 +43,7 @@ import androidx.dynamicanimation.animation.SpringForce;
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.wm.shell.R;
 
-final class PenguinFloatMenu {
+public final class PenguinFloatMenu {
 
     static final int ACTION_FULLSCREEN = 0;
     static final int ACTION_SPLIT = 1;
@@ -80,6 +80,8 @@ final class PenguinFloatMenu {
     private final float mAlpha;
     private final Listener mListener;
     private final float mDensity;
+    // The split screen divider's menu: only swapping the two apps.
+    private boolean mDividerOnly;
 
     private FrameLayout mRoot;
     private LinearLayout mCard;
@@ -96,6 +98,39 @@ final class PenguinFloatMenu {
         mAlpha = alpha;
         mListener = listener;
         mDensity = context.getResources().getDisplayMetrics().density;
+    }
+
+    /** The split screen divider's menu, which swaps the two apps. */
+    public static PenguinFloatMenu forDivider(Context context, Runnable onSwap) {
+        final PenguinFloatMenu menu = new PenguinFloatMenu(context, -1, true, 1f,
+                new Listener() {
+                    @Override
+                    public void onAction(int taskId, int action) {
+                        if (action == ACTION_SWAP) onSwap.run();
+                    }
+
+                    @Override
+                    public void onAlpha(int taskId, float alpha) {}
+
+                    @Override
+                    public void onDismissed() {}
+                });
+        menu.mDividerOnly = true;
+        return menu;
+    }
+
+    /** Opens the divider menu below the handle at ({@code x}, {@code y}). */
+    public void showBelow(int x, int y, Rect stable) {
+        show(new Rect(x, y - dp(ANCHOR_DP), x + 1, y), stable);
+    }
+
+    /** Closes the menu if it is open. */
+    public void close() {
+        dismiss();
+    }
+
+    public boolean isShowing() {
+        return mRoot != null && !mDismissed;
     }
 
     int getTaskId() {
@@ -133,20 +168,24 @@ final class PenguinFloatMenu {
         mCard.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        addRow(R.drawable.penguin_float_ic_fullscreen, R.string.penguin_float_fullscreen,
-                ACTION_FULLSCREEN);
-        addRow(R.drawable.penguin_float_ic_split, R.string.penguin_float_split, ACTION_SPLIT);
-        addRow(R.drawable.penguin_float_ic_minimize, R.string.penguin_float_minimize,
-                ACTION_MINIMIZE);
-        addRow(R.drawable.penguin_float_ic_close, R.string.penguin_float_close, ACTION_CLOSE);
-        addDivider();
-        if (mCanSwap) {
-            addRow(R.drawable.penguin_float_ic_swap, R.string.penguin_float_swap, ACTION_SWAP);
+        if (mDividerOnly) {
+            addRow(R.drawable.penguin_float_ic_swap, R.string.penguin_split_swap, ACTION_SWAP);
+        } else {
+            addRow(R.drawable.penguin_float_ic_fullscreen, R.string.penguin_float_fullscreen,
+                    ACTION_FULLSCREEN);
+            addRow(R.drawable.penguin_float_ic_split, R.string.penguin_float_split, ACTION_SPLIT);
+            addRow(R.drawable.penguin_float_ic_minimize, R.string.penguin_float_minimize,
+                    ACTION_MINIMIZE);
+            addRow(R.drawable.penguin_float_ic_close, R.string.penguin_float_close, ACTION_CLOSE);
+            addDivider();
+            if (mCanSwap) {
+                addRow(R.drawable.penguin_float_ic_swap, R.string.penguin_float_swap, ACTION_SWAP);
+            }
+            final View transparency = makeRow(R.drawable.penguin_float_ic_transparency,
+                    R.string.penguin_float_transparency);
+            transparency.setOnClickListener(v -> showTransparency());
+            mList.addView(transparency);
         }
-        final View transparency = makeRow(R.drawable.penguin_float_ic_transparency,
-                R.string.penguin_float_transparency);
-        transparency.setOnClickListener(v -> showTransparency());
-        mList.addView(transparency);
 
         final int margin = dp(EDGE_MARGIN_DP);
         final int pad = dp(SHADOW_PAD_DP);

@@ -20,12 +20,16 @@
     <dimen name="penguin_float_pill_height">18dp</dimen>
     <dimen name="penguin_float_shadow_radius">18dp</dimen>
     <dimen name="penguin_float_corner_radius">18dp</dimen>
+    <dimen name="penguin_float_swipe_width">120dp</dimen>
+    <dimen name="penguin_float_swipe_height">22dp</dimen>
+    <string name="penguin_float_swipe">Swipe up to close</string>
     <string name="penguin_float_menu">Window options</string>
     <string name="penguin_float_fullscreen">Full screen</string>
     <string name="penguin_float_split">Split View</string>
     <string name="penguin_float_minimize">Minimize</string>
     <string name="penguin_float_close">Close</string>
     <string name="penguin_float_swap">Swap apps</string>
+    <string name="penguin_split_swap">Swap sides</string>
     <string name="penguin_float_transparency">Adjustable transparency</string>
     <style name="PenguinFloatBorder">
         <item name="borderStrokeWidth">1.5dp</item>

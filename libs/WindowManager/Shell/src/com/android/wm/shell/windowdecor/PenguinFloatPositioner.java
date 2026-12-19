@@ -18,6 +18,9 @@ package com.android.wm.shell.windowdecor;
 
 import static android.view.WindowManager.TRANSIT_CHANGE;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.PointF;
@@ -25,6 +28,7 @@ import android.graphics.Rect;
 import android.os.IBinder;
 import android.os.SystemClock;
 import android.view.SurfaceControl;
+import android.view.animation.DecelerateInterpolator;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo;
 import android.window.WindowContainerTransaction;
@@ -71,6 +75,16 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
         void onFlungToEdge(int taskId, Rect visualBounds);
     }
 
+    /** Told when a window is shrunk past the small size: it parks in the corner. */
+    interface MiniListener {
+        void onShrunkToMini(int taskId, Rect visualBounds);
+    }
+
+    // Swipe up on the bottom bar: past this share of the window height, or flung, it closes.
+    private static final float SWIPE_CLOSE_FRACTION = 0.2f;
+    private static final float SWIPE_FLING_DP = 1000f;
+    private static final float SWIPE_MIN_SCALE = 0.7f;
+
     private final Transitions mTransitions;
     private final CaptionWindowDecoration mDecoration;
     private final DisplayController mDisplayController;
@@ -111,6 +125,10 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
     private int mDisplayWidth;
     private float mEdgePointer;
     private EdgeListener mEdgeListener;
+    private MiniListener mMiniListener;
+    private DisplayLayout mLayout;
+    private boolean mSwiping;
+    private ValueAnimator mSwipeBack;
 
     PenguinFloatPositioner(Transitions transitions, CaptionWindowDecoration decoration,
             DisplayController displayController) {
@@ -146,6 +164,93 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
         mEdgeListener = listener;
     }
 
+    void setMiniListener(MiniListener listener) {
+        mMiniListener = listener;
+    }
+
+    /** Starts a swipe on the bottom bar at (x, y), in display coordinates. */
+    void startSwipe(float x, float y) {
+        mIgnore = mBusy || mCommit != null || mMoveSettling || mMoved;
+        if (mIgnore) return;
+        if (mSwipeBack != null) {
+            mSwipeBack.removeAllListeners();
+            mSwipeBack.cancel();
+            mSwipeBack = null;
+        }
+        mSwiping = true;
+        mCanceled = false;
+        mStart.set(mDecoration.mTaskInfo.configuration.windowConfiguration.getBounds());
+        mCurrent.set(mStart);
+        mDown.set(x, y);
+        mSamples = 0;
+        addSample(x, y);
+        mDecoration.suppressFloatHints();
+    }
+
+    /** The window shrinks a little and rises with the finger. */
+    void swipeMove(float x, float y) {
+        if (!mSwiping || mIgnore) return;
+        addSample(x, y);
+        float dy = y - mDown.y;
+        if (dy > 0) dy *= 0.15f;
+        final float progress = Math.max(0f, Math.min(1f, -dy / Math.max(1, mStart.height())));
+        applySwipe(1f - (1f - SWIPE_MIN_SCALE) * progress,
+                mStart.exactCenterX() + (x - mDown.x) * 0.3f, mStart.bottom + dy);
+    }
+
+    private void applySwipe(float scale, float centerX, float bottom) {
+        final float w = mStart.width() * scale;
+        final float h = mStart.height() * scale;
+        final float left = centerX - w / 2f;
+        final float top = bottom - h;
+        mCurrent.set(Math.round(left), Math.round(top), Math.round(left + w),
+                Math.round(top + h));
+        final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        mDecoration.applyFloatTransform(t, left, top, scale);
+        t.apply();
+    }
+
+    /**
+     * Ends the swipe; true when it should close the window, which is then left where it is
+     * drawn for the close animation to take over.
+     */
+    boolean swipeEnd(float x, float y) {
+        if (!mSwiping || mIgnore) {
+            mIgnore = false;
+            return false;
+        }
+        final float density = mDecoration.mContext.getResources().getDisplayMetrics().density;
+        final float dy = y - mDown.y;
+        final PointF v = mCanceled ? new PointF() : velocity();
+        if (!mCanceled && (-dy > mStart.height() * SWIPE_CLOSE_FRACTION
+                || (v.y < -SWIPE_FLING_DP * density && dy < -24 * density))) {
+            return true;
+        }
+        // Not far enough: spring back into place.
+        final float fromScale = mCurrent.width() / (float) Math.max(1, mStart.width());
+        final float fromX = mCurrent.exactCenterX();
+        final float fromBottom = mCurrent.bottom;
+        mSwipeBack = ValueAnimator.ofFloat(0f, 1f);
+        mSwipeBack.setDuration(300);
+        mSwipeBack.setInterpolator(new DecelerateInterpolator(1.5f));
+        mSwipeBack.addUpdateListener(a -> {
+            final float f = (float) a.getAnimatedValue();
+            applySwipe(fromScale + (1f - fromScale) * f,
+                    fromX + (mStart.exactCenterX() - fromX) * f,
+                    fromBottom + (mStart.bottom - fromBottom) * f);
+        });
+        mSwipeBack.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                mSwipeBack = null;
+                mSwiping = false;
+                mDecoration.showFloatHints(false);
+            }
+        });
+        mSwipeBack.start();
+        return false;
+    }
+
     /** The gesture was cancelled: the next end settles in place, without fling or edge. */
     void markCanceled() {
         mCanceled = true;
@@ -161,6 +266,12 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
         mMoveSettling = false;
         mCaught = false;
         mMoved = false;
+        mSwiping = false;
+        if (mSwipeBack != null) {
+            mSwipeBack.removeAllListeners();
+            mSwipeBack.cancel();
+            mSwipeBack = null;
+        }
         mReleased = false;
         mScaleAnim.cancel();
         mXAnim.cancel();
@@ -172,7 +283,7 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
     /** True while the window is moving, settling or committing its bounds. */
     boolean isActive() {
         return mBusy || mMoved || mMoveSettling || mCaught || mCommit != null
-                || mScaleAnim.isRunning();
+                || mScaleAnim.isRunning() || mSwiping;
     }
 
     /** The rectangle the window is drawn at right now. */
@@ -189,7 +300,7 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
             int inputMethodType) {
         // A resize that is still settling, or a commit in flight, owns the surface; so does a
         // landing window for anything but a new move.
-        mIgnore = mBusy || mCommit != null
+        mIgnore = mBusy || mCommit != null || mSwiping
                 || (mMoveSettling && ctrlType != CTRL_TYPE_UNDEFINED);
         if (mIgnore) return new Rect(mCurrent);
         mCtrlType = ctrlType;
@@ -299,7 +410,10 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
                 : mStart.width();
         final float w = mStart.width();
         final float h = mStart.height();
-        mMinScale = Math.min(1f, shortSide * 0.3f / w);
+        mLayout = layout;
+        // Down to just under the small size, where it parks in the corner.
+        mMinScale = Math.min(1f, layout != null
+                ? PenguinFloatLayout.miniWidth(layout) * 0.9f / w : shortSide * 0.3f / w);
         // Grow toward the dragged corner without leaving the stable area.
         final float room = (mCtrlType & CTRL_TYPE_LEFT) != 0
                 ? mStart.right - stable.left - margin
@@ -430,6 +544,16 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
             return new Rect(mStart);
         }
         final float end = Math.max(mMinScale, Math.min(mMaxScale, mTargetScale));
+        if (mMiniListener != null && mLayout != null && !mCanceled
+                && PenguinFloatLayout.isMini(rectFor(end), mLayout)
+                && !PenguinFloatLayout.isMini(mStart, mLayout)) {
+            // Shrunk to the small size: hand it over to park in the corner.
+            mReleased = false;
+            mScaleAnim.cancel();
+            finishResize();
+            mMiniListener.onShrunkToMini(mDecoration.mTaskInfo.taskId, new Rect(mCurrent));
+            return rectFor(end);
+        }
         mTargetScale = end;
         mReleased = true;
         mScaleAnim.getSpring().setStiffness(SETTLE_STIFFNESS).setDampingRatio(SETTLE_DAMPING);
@@ -571,6 +695,10 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
 
     @Override
     public void close() {
+        if (mSwipeBack != null) {
+            mSwipeBack.removeAllListeners();
+            mSwipeBack.cancel();
+        }
         mScaleAnim.cancel();
         mMoveSettling = false;
         mCaught = false;

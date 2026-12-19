@@ -18,15 +18,37 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/caption"
     android:layout_width="match_parent"
-    android:layout_height="@dimen/penguin_float_caption_height"
-    android:gravity="center"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
     android:background="@drawable/caption_decor_title">
-    <ImageButton
-        android:id="@+id/float_menu_button"
-        android:layout_width="@dimen/penguin_float_pill_width"
-        android:layout_height="match_parent"
-        android:background="@null"
-        android:src="@drawable/penguin_float_dots"
-        android:scaleType="center"
-        android:contentDescription="@string/penguin_float_menu"/>
+    <FrameLayout
+        android:id="@+id/float_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/penguin_float_caption_height">
+        <ImageButton
+            android:id="@+id/float_menu_button"
+            android:layout_width="@dimen/penguin_float_pill_width"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:background="@null"
+            android:src="@drawable/penguin_float_dots"
+            android:scaleType="center"
+            android:contentDescription="@string/penguin_float_menu"/>
+    </FrameLayout>
+    <Space
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"/>
+    <FrameLayout
+        android:id="@+id/float_swipe_bar"
+        android:layout_width="@dimen/penguin_float_swipe_width"
+        android:layout_height="@dimen/penguin_float_swipe_height"
+        android:layout_gravity="center_horizontal"
+        android:contentDescription="@string/penguin_float_swipe">
+        <View
+            android:layout_width="40dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center"
+            android:background="@drawable/penguin_float_swipe_pill"/>
+    </FrameLayout>
 </com.android.wm.shell.windowdecor.WindowDecorLinearLayout>
