@@ -25,6 +25,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewRootImpl;
@@ -36,6 +37,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 
 import androidx.dynamicanimation.animation.DynamicAnimation;
 import androidx.dynamicanimation.animation.SpringAnimation;
@@ -295,7 +297,7 @@ public final class PenguinFloatMenu {
         final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 width + 2 * pad, height + 2 * pad,
                 left - pad, top - pad, WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -315,8 +317,20 @@ public final class PenguinFloatMenu {
             }
             return false;
         });
+        // Back needs the focus to close the menu.
+        mRoot.setFocusableInTouchMode(true);
+        mRoot.setOnKeyListener((v, keyCode, e) -> {
+            if (keyCode != KeyEvent.KEYCODE_BACK) return false;
+            if (e.getAction() == KeyEvent.ACTION_UP) dismiss();
+            return true;
+        });
         mWindowManager.addView(mRoot, lp);
+        mRoot.requestFocus();
         final ViewRootImpl vri = mRoot.getViewRootImpl();
+        if (vri != null) {
+            vri.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY, this::dismiss);
+        }
         if (vri != null) {
             final BackgroundBlurDrawable blur = vri.createBackgroundBlurDrawable();
             blur.setBlurRadius(dp(28));
