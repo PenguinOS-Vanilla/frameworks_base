@@ -21,6 +21,7 @@ import android.graphics.Rect;
 
 import com.android.wm.shell.common.DisplayLayout;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -28,7 +29,7 @@ import java.util.List;
  * app keeps its full screen layout: a small one parks in the top right corner and a tap opens
  * it to the normal size.
  */
-final class PenguinFloatLayout {
+public final class PenguinFloatLayout {
 
     private static final float MINI_SCALE = 0.3f;
     private static final float MINI_MAX_WIDTH_DP = 240f;
@@ -108,6 +109,29 @@ final class PenguinFloatLayout {
             }
             if (free) return slot;
         }
+    }
+
+    /**
+     * The windows to send to the edge bubble so a new one fits under {@code max}: the ones
+     * used longest ago first, by {@code order} (oldest first; unknown ids count as oldest).
+     */
+    static List<Integer> toMinimize(List<Integer> visible, List<Integer> order, int max) {
+        final ArrayList<Integer> left = new ArrayList<>(visible);
+        final ArrayList<Integer> out = new ArrayList<>();
+        while (!left.isEmpty() && left.size() >= max) {
+            Integer oldest = left.get(0);
+            for (Integer id : left) {
+                if (order.indexOf(id) < order.indexOf(oldest)) oldest = id;
+            }
+            left.remove(oldest);
+            out.add(oldest);
+        }
+        return out;
+    }
+
+    /** The floating window a split screen app becomes, level with its pane. */
+    public static Rect floatFromSplit(DisplayLayout layout, Rect pane) {
+        return normalRect(layout, pane);
     }
 
     /** The normal size window, level with {@code from}, centred and kept on screen. */

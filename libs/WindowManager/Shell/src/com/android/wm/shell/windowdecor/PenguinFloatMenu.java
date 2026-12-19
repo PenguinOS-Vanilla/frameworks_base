@@ -21,6 +21,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -43,6 +44,9 @@ import androidx.dynamicanimation.animation.SpringForce;
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.wm.shell.R;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public final class PenguinFloatMenu {
 
     static final int ACTION_FULLSCREEN = 0;
@@ -50,6 +54,7 @@ public final class PenguinFloatMenu {
     static final int ACTION_MINIMIZE = 2;
     static final int ACTION_CLOSE = 3;
     static final int ACTION_SWAP = 4;
+    static final int ACTION_SAVE_GROUP = 5;
 
     interface Listener {
         void onAction(int taskId, int action);
@@ -72,6 +77,10 @@ public final class PenguinFloatMenu {
     private static final float OPEN_DAMPING = 0.8f;
     private static final float ALPHA_STIFFNESS = 541.53f;
     private static final float CLOSE_STIFFNESS = 746.27f;
+    // The app grid: four columns, at most this share of the screen tall, then it scrolls.
+    private static final int GRID_COLUMNS = 4;
+    private static final float GRID_WIDTH_DP = 344f;
+    private static final float GRID_MAX_HEIGHT = 0.6f;
 
     private final Context mContext;
     private final WindowManager mWindowManager;
@@ -80,8 +89,10 @@ public final class PenguinFloatMenu {
     private final float mAlpha;
     private final Listener mListener;
     private final float mDensity;
-    // The split screen divider's menu: only swapping the two apps.
+    // The split screen divider's menu: swapping the two apps or saving them as a group.
     private boolean mDividerOnly;
+    private List<Item> mItems;
+    private boolean mGrid;
 
     private FrameLayout mRoot;
     private LinearLayout mCard;
@@ -100,13 +111,61 @@ public final class PenguinFloatMenu {
         mDensity = context.getResources().getDisplayMetrics().density;
     }
 
-    /** The split screen divider's menu, which swaps the two apps. */
-    public static PenguinFloatMenu forDivider(Context context, Runnable onSwap) {
+    /** A row of a plain menu: an icon, a label and what it does. */
+    public static final class Item {
+        final int mIconRes;
+        final Drawable mIcon;
+        final CharSequence mLabel;
+        final Runnable mAction;
+
+        public Item(int iconRes, CharSequence label, Runnable action) {
+            mIconRes = iconRes;
+            mIcon = null;
+            mLabel = label;
+            mAction = action;
+        }
+
+        public Item(Drawable icon, CharSequence label, Runnable action) {
+            mIconRes = 0;
+            mIcon = icon;
+            mLabel = label;
+            mAction = action;
+        }
+    }
+
+    /** A plain menu of {@code items}, such as a split screen app's menu. */
+    public static PenguinFloatMenu forItems(Context context, List<Item> items) {
+        final PenguinFloatMenu menu = new PenguinFloatMenu(context, -1, false, 1f,
+                new Listener() {
+                    @Override
+                    public void onAction(int taskId, int action) {}
+
+                    @Override
+                    public void onAlpha(int taskId, float alpha) {}
+
+                    @Override
+                    public void onDismissed() {}
+                });
+        menu.mItems = items;
+        return menu;
+    }
+
+    /** A grid of apps to pick from, such as the apps to switch a split screen app for. */
+    public static PenguinFloatMenu forGrid(Context context, List<Item> items) {
+        final PenguinFloatMenu menu = forItems(context, items);
+        menu.mGrid = true;
+        return menu;
+    }
+
+    /** The split screen divider's menu: swap the two apps or save them as an app group. */
+    public static PenguinFloatMenu forDivider(Context context, Runnable onSwap,
+            Runnable onSaveGroup) {
         final PenguinFloatMenu menu = new PenguinFloatMenu(context, -1, true, 1f,
                 new Listener() {
                     @Override
                     public void onAction(int taskId, int action) {
                         if (action == ACTION_SWAP) onSwap.run();
+                        if (action == ACTION_SAVE_GROUP) onSaveGroup.run();
                     }
 
                     @Override
@@ -168,35 +227,49 @@ public final class PenguinFloatMenu {
         mCard.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        if (mDividerOnly) {
-            addRow(R.drawable.penguin_float_ic_swap, R.string.penguin_split_swap, ACTION_SWAP);
-        } else {
-            addRow(R.drawable.penguin_float_ic_fullscreen, R.string.penguin_float_fullscreen,
-                    ACTION_FULLSCREEN);
-            addRow(R.drawable.penguin_float_ic_split, R.string.penguin_float_split, ACTION_SPLIT);
-            addRow(R.drawable.penguin_float_ic_minimize, R.string.penguin_float_minimize,
-                    ACTION_MINIMIZE);
-            addRow(R.drawable.penguin_float_ic_close, R.string.penguin_float_close, ACTION_CLOSE);
-            addDivider();
-            if (mCanSwap) {
-                addRow(R.drawable.penguin_float_ic_swap, R.string.penguin_float_swap, ACTION_SWAP);
+        final int margin = dp(EDGE_MARGIN_DP);
+        final int pad = dp(SHADOW_PAD_DP);
+        final int gridWidth = Math.min(stable.width() - 2 * margin, dp(GRID_WIDTH_DP));
+        if (mGrid) {
+            addGrid(gridWidth);
+        } else if (mItems != null) {
+            for (Item item : mItems) {
+                final View row = makeRow(item.mIconRes, item.mLabel);
+                if (item.mIcon != null) {
+                    final ImageView iv = (ImageView) ((ViewGroup) row).getChildAt(0);
+                    iv.setImageDrawable(item.mIcon);
+                    iv.setImageTintList(null);
+                    iv.getLayoutParams().width = dp(24);
+                    iv.getLayoutParams().height = dp(24);
+                }
+                row.setOnClickListener(v -> {
+                    dismiss();
+                    item.mAction.run();
+                });
+                mList.addView(row);
             }
+        } else for (int action : actions(mDividerOnly, mCanSwap)) {
+            if (action == ACTION_SWAP && !mDividerOnly) addDivider();
+            addRow(iconFor(action), labelFor(action, mDividerOnly), action);
+        }
+        if (!mDividerOnly && mItems == null) {
+            if (!mCanSwap) addDivider();
             final View transparency = makeRow(R.drawable.penguin_float_ic_transparency,
                     R.string.penguin_float_transparency);
             transparency.setOnClickListener(v -> showTransparency());
             mList.addView(transparency);
         }
 
-        final int margin = dp(EDGE_MARGIN_DP);
-        final int pad = dp(SHADOW_PAD_DP);
-        // Sized by its labels, like COS's popup list.
+        // Sized by its labels, like COS's popup list; a grid by its columns.
         mCard.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        final int width = Math.min(stable.width() - 2 * margin, Math.min(dp(MAX_WIDTH_DP),
-                Math.max(dp(MIN_WIDTH_DP), mCard.getMeasuredWidth())));
+        final int width = mGrid ? gridWidth : Math.min(stable.width() - 2 * margin,
+                Math.min(dp(MAX_WIDTH_DP), Math.max(dp(MIN_WIDTH_DP), mCard.getMeasuredWidth())));
         mCard.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        final int height = Math.min(mCard.getMeasuredHeight(), stable.height() - 2 * margin);
+        final int maxHeight = mGrid ? Math.round(stable.height() * GRID_MAX_HEIGHT)
+                : stable.height() - 2 * margin;
+        final int height = Math.min(mCard.getMeasuredHeight(), maxHeight);
 
         final FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(width,
                 height < mCard.getMeasuredHeight() ? height : ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -287,6 +360,40 @@ public final class PenguinFloatMenu {
         return anim;
     }
 
+    /**
+     * The menu's actions in order: the split divider swaps or saves the pair; a floating window swaps only
+     * when there is a full screen app to trade places with.
+     */
+    static List<Integer> actions(boolean dividerOnly, boolean canSwap) {
+        if (dividerOnly) return List.of(ACTION_SWAP, ACTION_SAVE_GROUP);
+        final ArrayList<Integer> out = new ArrayList<>(List.of(
+                ACTION_FULLSCREEN, ACTION_SPLIT, ACTION_MINIMIZE, ACTION_CLOSE));
+        if (canSwap) out.add(ACTION_SWAP);
+        return out;
+    }
+
+    private static int iconFor(int action) {
+        switch (action) {
+            case ACTION_FULLSCREEN: return R.drawable.penguin_float_ic_fullscreen;
+            case ACTION_SPLIT: return R.drawable.penguin_float_ic_split;
+            case ACTION_MINIMIZE: return R.drawable.penguin_float_ic_minimize;
+            case ACTION_CLOSE: return R.drawable.penguin_float_ic_close;
+            case ACTION_SAVE_GROUP: return R.drawable.penguin_split_ic_app_group;
+            default: return R.drawable.penguin_float_ic_swap;
+        }
+    }
+
+    private static int labelFor(int action, boolean dividerOnly) {
+        switch (action) {
+            case ACTION_FULLSCREEN: return R.string.penguin_float_fullscreen;
+            case ACTION_SPLIT: return R.string.penguin_float_split;
+            case ACTION_MINIMIZE: return R.string.penguin_float_minimize;
+            case ACTION_CLOSE: return R.string.penguin_float_close;
+            case ACTION_SAVE_GROUP: return R.string.penguin_split_save_group;
+            default: return dividerOnly ? R.string.penguin_split_swap : R.string.penguin_float_swap;
+        }
+    }
+
     private void addRow(int icon, int label, int action) {
         final View row = makeRow(icon, label);
         row.setOnClickListener(v -> {
@@ -297,6 +404,10 @@ public final class PenguinFloatMenu {
     }
 
     private View makeRow(int icon, int label) {
+        return makeRow(icon, mContext.getText(label));
+    }
+
+    private View makeRow(int icon, CharSequence label) {
         final LinearLayout row = new LinearLayout(mContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -308,7 +419,7 @@ public final class PenguinFloatMenu {
         if (ripple.resourceId != 0) row.setBackgroundResource(ripple.resourceId);
 
         final ImageView iv = new ImageView(mContext);
-        iv.setImageResource(icon);
+        if (icon != 0) iv.setImageResource(icon);
         iv.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         row.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
 
@@ -322,6 +433,53 @@ public final class PenguinFloatMenu {
         tlp.setMarginStart(dp(12));
         row.addView(tv, tlp);
         return row;
+    }
+
+    private void addGrid(int width) {
+        final int cell = (width - dp(16)) / GRID_COLUMNS;
+        LinearLayout row = null;
+        for (int i = 0; i < mItems.size(); i++) {
+            if (i % GRID_COLUMNS == 0) {
+                row = new LinearLayout(mContext);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setPadding(dp(8), 0, dp(8), 0);
+                mList.addView(row);
+            }
+            final Item item = mItems.get(i);
+            final LinearLayout c = new LinearLayout(mContext);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setGravity(Gravity.CENTER_HORIZONTAL);
+            c.setPadding(dp(4), dp(8), dp(4), dp(8));
+            final TypedValue ripple = new TypedValue();
+            mContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple,
+                    true);
+            if (ripple.resourceId != 0) c.setBackgroundResource(ripple.resourceId);
+            final ImageView iv = new ImageView(mContext);
+            if (item.mIcon != null) {
+                iv.setImageDrawable(item.mIcon);
+            } else if (item.mIconRes != 0) {
+                iv.setImageResource(item.mIconRes);
+            }
+            c.addView(iv, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            final TextView tv = new TextView(mContext);
+            tv.setText(item.mLabel);
+            tv.setTextColor(Color.WHITE);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tv.setSingleLine(true);
+            tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tv.setGravity(Gravity.CENTER_HORIZONTAL);
+            final LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = dp(6);
+            c.addView(tv, tlp);
+            c.setContentDescription(item.mLabel);
+            c.setOnClickListener(v -> {
+                dismiss();
+                item.mAction.run();
+            });
+            row.addView(c, new LinearLayout.LayoutParams(cell,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
     }
 
     private void addDivider() {

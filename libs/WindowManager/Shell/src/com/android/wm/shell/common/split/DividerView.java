@@ -391,10 +391,6 @@ public class DividerView extends FrameLayout implements View.OnTouchListener {
         mDividerBar.setClipChildren(false);
         mDividerBar.setClipToPadding(false);
 
-        mResizeMenu = new DividerResizeMenu(getContext());
-        mDividerBar.addView(mResizeMenu, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
         mTouchElevation = getResources().getDimensionPixelSize(
                 R.dimen.docked_stack_divider_lift_elevation);
         mDoubleTapDetector = new GestureDetector(getContext(), new DoubleTapListener());
@@ -575,14 +571,22 @@ public class DividerView extends FrameLayout implements View.OnTouchListener {
         }
     }
 
-    /** A tap on the handle offers to swap the two apps, under the handle. */
+    /** A tap on the handle offers to swap the two apps or save them, under the handle. */
     private void showSwapMenu() {
         if (mSwapMenu != null && mSwapMenu.isShowing()) {
             hideButtons();
             return;
         }
+        // The divider lives in its own window: find the handle from the divider's screen
+        // bounds, with the handle centred in them.
         final int[] loc = new int[2];
-        mHandle.getLocationOnScreen(loc);
+        if (mSplitLayout != null) {
+            final Rect divider = mSplitLayout.getDividerBounds();
+            loc[0] = divider.centerX() - mHandle.getWidth() / 2;
+            loc[1] = divider.centerY() - mHandle.getHeight() / 2;
+        } else {
+            mHandle.getLocationOnScreen(loc);
+        }
         final WindowInsets insets = getRootWindowInsets();
         final Rect stable = new Rect(getContext().getSystemService(
                 android.view.WindowManager.class).getCurrentWindowMetrics().getBounds());
@@ -591,11 +595,12 @@ public class DividerView extends FrameLayout implements View.OnTouchListener {
                     insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars());
             stable.inset(bars.left, bars.top, bars.right, bars.bottom);
         }
-        // The snap buttons stay beside the handle; the menu sits below it.
-        if (mResizeMenu != null && !mResizeMenu.isShowing()) mResizeMenu.show();
         mSwapMenu = PenguinFloatMenu.forDivider(getContext(), () -> {
             mSwapMenu = null;
             if (mSplitLayout != null) mSplitLayout.onDoubleTappedDivider();
+        }, () -> {
+            mSwapMenu = null;
+            if (mSplitLayout != null) mSplitLayout.onSaveAppGroup();
         });
         mSwapMenu.showBelow(loc[0] + mHandle.getWidth() / 2,
                 loc[1] + mHandle.getHeight(), stable);

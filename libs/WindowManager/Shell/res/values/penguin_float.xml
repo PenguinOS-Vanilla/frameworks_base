@@ -16,6 +16,7 @@
 -->
 <resources>
     <dimen name="penguin_float_caption_height">24dp</dimen>
+    <dimen name="penguin_split_caption_height">24dp</dimen>
     <dimen name="penguin_float_pill_width">56dp</dimen>
     <dimen name="penguin_float_pill_height">18dp</dimen>
     <dimen name="penguin_float_shadow_radius">18dp</dimen>
@@ -30,6 +31,13 @@
     <string name="penguin_float_close">Close</string>
     <string name="penguin_float_swap">Swap apps</string>
     <string name="penguin_split_swap">Swap sides</string>
+    <string name="penguin_split_save_group">Save as app group</string>
+    <string name="penguin_split_menu">App options</string>
+    <string name="penguin_split_float">Floating Window</string>
+    <string name="penguin_split_expand">Expand</string>
+    <string name="penguin_split_shrink">Shrink</string>
+    <string name="penguin_split_switch">Switch app</string>
+    <string name="penguin_split_no_apps">No other recent apps</string>
     <string name="penguin_float_transparency">Adjustable transparency</string>
     <style name="PenguinFloatBorder">
         <item name="borderStrokeWidth">1.5dp</item>

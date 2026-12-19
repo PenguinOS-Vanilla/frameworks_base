@@ -168,6 +168,15 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
         mMiniListener = listener;
     }
 
+    /**
+     * Whether a swipe up on the bottom bar that moved {@code dy} and ended at velocity
+     * {@code vy} (px, px/s; up is negative) closes a window {@code height} tall.
+     */
+    static boolean swipeCloses(float dy, float vy, int height, float density) {
+        return -dy > height * SWIPE_CLOSE_FRACTION
+                || (vy < -SWIPE_FLING_DP * density && dy < -24 * density);
+    }
+
     /** Starts a swipe on the bottom bar at (x, y), in display coordinates. */
     void startSwipe(float x, float y) {
         mIgnore = mBusy || mCommit != null || mMoveSettling || mMoved;
@@ -222,8 +231,7 @@ class PenguinFloatPositioner implements TaskPositioner, Transitions.TransitionHa
         final float density = mDecoration.mContext.getResources().getDisplayMetrics().density;
         final float dy = y - mDown.y;
         final PointF v = mCanceled ? new PointF() : velocity();
-        if (!mCanceled && (-dy > mStart.height() * SWIPE_CLOSE_FRACTION
-                || (v.y < -SWIPE_FLING_DP * density && dy < -24 * density))) {
+        if (!mCanceled && swipeCloses(dy, v.y, mStart.height(), density)) {
             return true;
         }
         // Not far enough: spring back into place.
