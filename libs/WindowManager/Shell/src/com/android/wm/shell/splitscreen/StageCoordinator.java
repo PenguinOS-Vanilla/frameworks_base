@@ -3079,6 +3079,36 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         return true;
     }
 
+    void swapSplitTasks(int taskA, int taskB) {
+        final StageTaskListener stageA = stageOfSplitTask(taskA);
+        final StageTaskListener stageB = stageOfSplitTask(taskB);
+        if (stageA == null || stageB == null || stageA == stageB) return;
+        final StageTaskListener third = mThirdPane != null ? mThirdPane.mStage : null;
+        if (stageA != third && stageB != third) {
+            switchSplitPosition("swapSplitTasks");
+            return;
+        }
+        final RunningTaskInfo a = stageA.mChildrenTaskInfo.get(taskA);
+        final RunningTaskInfo b = stageB.mChildrenTaskInfo.get(taskB);
+        if (a == null || b == null) return;
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        stageB.addTask(a, wct);
+        stageA.addTask(b, wct);
+        mThirdPane.setAdding(true);
+        mTransitions.startTransition(TRANSIT_CHANGE, wct, null /* handler */);
+        mMainExecutor.executeDelayed(() -> {
+            if (mThirdPane.setAdding(false)) relayoutThirdPane();
+        }, 3000);
+    }
+
+    @Nullable
+    private StageTaskListener stageOfSplitTask(int taskId) {
+        if (mMainStage.containsTask(taskId)) return mMainStage;
+        if (mSideStage.containsTask(taskId)) return mSideStage;
+        if (mThirdPane != null && mThirdPane.containsTask(taskId)) return mThirdPane.mStage;
+        return null;
+    }
+
     void setThirdPaneLayout(int layout) {
         if (mThirdPane == null || !mThirdPane.isActive() || mSplitLayout == null) return;
         mThirdPane.setLayout(layout);

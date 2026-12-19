@@ -37,8 +37,10 @@ import android.app.TaskInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
+import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Paint;
@@ -126,10 +128,23 @@ final class PenguinSplitPanes {
         return Math.max(0, statusBarBottom - paneTop);
     }
 
+    private int handleTop(int displayId, Rect pane) {
+        final DisplayLayout layout = mDisplayController.getDisplayLayout(displayId);
+        return handleTop(layout != null ? layout.stableInsets().top : 0, pane.top,
+                mContext.getResources().getDimensionPixelSize(
+                        R.dimen.desktop_mode_fullscreen_decor_caption_height));
+    }
+
+    /** Below the status bar and the app handle, which sits at the top of lower panes. */
+    @VisibleForTesting
+    static int handleTop(int statusBarBottom, int paneTop, int appHandleHeight) {
+        return Math.max(topInset(statusBarBottom, paneTop), appHandleHeight);
+    }
+
     /** Keeps room for the handle above the app in {@code stage}. */
     void applyInsets(WindowContainerTransaction wct, StageTaskListener stage, Rect pane) {
         if (stage == null || stage.mRootTaskInfo == null) return;
-        final int top = topInset(stage.mRootTaskInfo.displayId, pane) + captionHeight();
+        final int top = handleTop(stage.mRootTaskInfo.displayId, pane) + captionHeight();
         wct.addInsetsSource(stage.mRootTaskInfo.token, mInsetsOwner, 0 /* index */,
                 WindowInsets.Type.captionBar(), Insets.of(0, top, 0, 0), (Rect[]) null,
                 0 /* flags */);
@@ -151,7 +166,7 @@ final class PenguinSplitPanes {
             mHandles.put(stage, handle);
         }
         handle.mPane.set(pane);
-        handle.mTop = topInset(stage.mRootTaskInfo.displayId, pane);
+        handle.mTop = handleTop(stage.mRootTaskInfo.displayId, pane);
         if (handle.mLeash != null) {
             t.setPosition(handle.mLeash, (pane.width() - handle.mWidth) / 2f, handle.mTop);
             t.setLayer(handle.mLeash, Integer.MAX_VALUE - 1);
@@ -267,6 +282,9 @@ final class PenguinSplitPanes {
         items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_switch,
                 mContext.getText(R.string.penguin_split_switch),
                 () -> showSwitchMenu(handle, taskId, topLeft)));
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_swap,
+                mContext.getText(R.string.penguin_split_swap_with),
+                () -> showSwapMenu(handle, taskId)));
         if (mCoordinator.canAddThirdPane()) {
             items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_add,
                     mContext.getText(R.string.penguin_split_add_app),
@@ -296,6 +314,9 @@ final class PenguinSplitPanes {
         items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_switch,
                 mContext.getText(R.string.penguin_split_switch),
                 () -> showAppGrid(handle, taskId, app -> addThird(app))));
+        items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_swap,
+                mContext.getText(R.string.penguin_split_swap_with),
+                () -> showSwapMenu(handle, taskId)));
         items.add(new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_layout,
                 mContext.getText(R.string.penguin_split_layout),
                 () -> showLayoutMenu(handle)));
@@ -303,6 +324,53 @@ final class PenguinSplitPanes {
                 mContext.getText(R.string.penguin_float_close),
                 () -> mCoordinator.closeTask(taskId)));
         showMenu(handle, items);
+    }
+
+    private void showSwapMenu(Handle handle, int taskId) {
+        final List<RunningTaskInfo> others = new ArrayList<>();
+        for (int id : splitTaskIds()) {
+            if (id == taskId) continue;
+            final RunningTaskInfo task = mTaskOrganizer.getRunningTaskInfo(id);
+            if (task != null) others.add(task);
+        }
+        if (others.isEmpty()) return;
+        final PackageManager pm = mContext.getPackageManager();
+        AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
+            final List<PenguinFloatMenu.Item> items = new ArrayList<>();
+            for (RunningTaskInfo task : others) {
+                final ComponentName cn = component(task);
+                if (cn == null) continue;
+                CharSequence label = cn.getPackageName();
+                Drawable icon = null;
+                try {
+                    final ApplicationInfo info = pm.getApplicationInfoAsUser(
+                            cn.getPackageName(), 0 /* flags */, task.userId);
+                    label = pm.getApplicationLabel(info);
+                    icon = pm.getApplicationIcon(info);
+                } catch (PackageManager.NameNotFoundException e) {
+                    Log.w(TAG, "showSwapMenu: no app info for " + cn);
+                }
+                final int otherId = task.taskId;
+                final Runnable swap = () -> mCoordinator.swapSplitTasks(taskId, otherId);
+                items.add(icon != null ? new PenguinFloatMenu.Item(icon, label, swap)
+                        : new PenguinFloatMenu.Item(R.drawable.penguin_split_ic_swap, label,
+                                swap));
+            }
+            mMainExecutor.execute(() -> {
+                if (!items.isEmpty()) showMenu(handle, items);
+            });
+        });
+    }
+
+    private List<Integer> splitTaskIds() {
+        final List<Integer> ids = new ArrayList<>();
+        for (StageTaskListener stage : new StageTaskListener[] {mCoordinator.getTopLeftStage(),
+                mCoordinator.getBottomRightStage(), mCoordinator.getThirdPane() != null
+                        ? mCoordinator.getThirdPane().mStage : null}) {
+            final int id = stage != null ? stage.getTopVisibleChildTaskId() : INVALID_TASK_ID;
+            if (id != INVALID_TASK_ID) ids.add(id);
+        }
+        return ids;
     }
 
     private void showAddMenu(Handle handle) {
@@ -385,19 +453,16 @@ final class PenguinSplitPanes {
 
     /** Shows the apps not in split screen yet. */
     private void showAppGrid(Handle handle, int taskId, Consumer<AppEntry> onPick) {
-        final RunningTaskInfo current = taskId != INVALID_TASK_ID
-                ? mTaskOrganizer.getRunningTaskInfo(taskId) : null;
-        final ComponentName currentApp = current != null ? component(current) : null;
-        final List<Integer> shown = new ArrayList<>();
-        for (StageTaskListener stage : new StageTaskListener[] {mCoordinator.getTopLeftStage(),
-                mCoordinator.getBottomRightStage(), mCoordinator.getThirdPane() != null
-                        ? mCoordinator.getThirdPane().mStage : null}) {
-            final int id = stage != null ? stage.getTopVisibleChildTaskId() : INVALID_TASK_ID;
-            if (id != INVALID_TASK_ID) shown.add(id);
+        final List<Integer> shown = splitTaskIds();
+        final List<String> shownApps = new ArrayList<>();
+        for (int id : shown) {
+            final RunningTaskInfo task = mTaskOrganizer.getRunningTaskInfo(id);
+            final ComponentName cn = task != null ? component(task) : null;
+            if (cn != null) shownApps.add(cn.getPackageName());
         }
         final float density = mContext.getResources().getDisplayMetrics().density;
         AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
-            final List<AppEntry> apps = loadApps(currentApp, shown, density);
+            final List<AppEntry> apps = loadApps(shownApps, shown, density);
             mMainExecutor.execute(() -> {
                 if (apps.isEmpty()) {
                     Toast.makeText(mContext, R.string.penguin_split_no_apps,
@@ -433,7 +498,7 @@ final class PenguinSplitPanes {
         }
     }
 
-    private List<AppEntry> loadApps(ComponentName currentApp, List<Integer> shown,
+    private List<AppEntry> loadApps(List<String> shownApps, List<Integer> shown,
             float density) {
         final LauncherApps launcherApps = mContext.getSystemService(LauncherApps.class);
         final UserManager userManager = mContext.getSystemService(UserManager.class);
@@ -442,8 +507,8 @@ final class PenguinSplitPanes {
         for (UserHandle user : userManager.getUserProfiles()) {
             for (LauncherActivityInfo info : launcherApps.getActivityList(null, user)) {
                 final ComponentName cn = info.getComponentName();
-                if (currentApp != null && user.getIdentifier() == ActivityManager.getCurrentUser()
-                        && cn.getPackageName().equals(currentApp.getPackageName())) {
+                if (user.getIdentifier() == ActivityManager.getCurrentUser()
+                        && shownApps.contains(cn.getPackageName())) {
                     continue;
                 }
                 out.add(new AppEntry(cn, user, info.getLabel(), info.getBadgedIcon(dpi)));

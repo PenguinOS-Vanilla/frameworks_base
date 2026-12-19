@@ -148,4 +148,14 @@ class PenguinSplitTest {
         assertThat(host).isEqualTo(Rect(1508, 0, 3000, 1052))
         assertThat(third).isEqualTo(Rect(1508, 1068, 3000, 2120))
     }
+
+    @Test
+    fun handleTop_topPane_belowStatusBar() {
+        assertThat(PenguinSplitPanes.handleTop(110, 0, 85)).isEqualTo(110)
+    }
+
+    @Test
+    fun handleTop_lowerPane_belowAppHandle() {
+        assertThat(PenguinSplitPanes.handleTop(110, 1512, 85)).isEqualTo(85)
+    }
 }

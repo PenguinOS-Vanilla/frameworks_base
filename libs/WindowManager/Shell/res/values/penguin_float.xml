@@ -40,6 +40,8 @@
     <string name="penguin_split_no_apps">No other recent apps</string>
     <string name="penguin_split_add_app">Add app</string>
     <string name="penguin_split_layout">Layout</string>
+    <!-- Pane menu entry that trades this app's place with another split app's. -->
+    <string name="penguin_split_swap_with">Swap with</string>
     <string name="penguin_split_layout_row">Three in a row</string>
     <string name="penguin_split_layout_left_one">One on the left</string>
     <string name="penguin_split_layout_right_one">One on the right</string>
