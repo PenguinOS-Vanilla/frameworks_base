@@ -257,7 +257,7 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
             boolean visible) {
         if (present) {
             // The open transition may place the panes before the app is in.
-            if (mAdding) mCoordinator.postRelayoutThirdPane();
+            mCoordinator.postRelayoutThirdPane();
             mAdding = false;
         } else if (mStage.getChildCount() == 0) {
             mLeaving = false;

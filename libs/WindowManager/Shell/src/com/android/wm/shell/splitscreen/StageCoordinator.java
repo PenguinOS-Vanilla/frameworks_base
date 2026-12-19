@@ -3016,7 +3016,25 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         if (mSplitLayout == null || !isSplitActive()) return;
         final WindowContainerTransaction wct = new WindowContainerTransaction();
         updateWindowBounds(mSplitLayout, wct);
+        updateThirdPaneAdjacency(wct);
         applyThirdPaneTransaction(wct);
+    }
+
+    /**
+     * Core hides whatever sits below an adjacent pair, so the third area has to be tiled with it.
+     */
+    private void updateThirdPaneAdjacency(@NonNull WindowContainerTransaction wct) {
+        if (enableShellModes() || mThirdPane == null || !mThirdPane.isAttached()
+                || !mMainStage.mHasRootTask || !mSideStage.mHasRootTask) {
+            return;
+        }
+        final WindowContainerToken third = mThirdPane.mStage.mRootTaskInfo.token;
+        if (mThirdPane.mStage.getChildCount() > 0) {
+            wct.setAdjacentRoots(mMainStage.mRootTaskInfo.token, mSideStage.mRootTaskInfo.token,
+                    third);
+        } else {
+            wct.clearAdjacentRoots(third);
+        }
     }
 
     void postRelayoutThirdPane() {
