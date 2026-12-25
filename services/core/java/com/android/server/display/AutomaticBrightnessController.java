@@ -36,6 +36,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.camera2.CameraManager;
 import android.hardware.display.BrightnessConfiguration;
 import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
 import android.net.Uri;
@@ -45,8 +46,10 @@ import android.os.Message;
 import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import android.os.Trace;
 import android.provider.Settings;
+import android.util.ArraySet;
 import android.util.EventLog;
 import android.util.IndentingPrintWriter;
 import android.util.MathUtils;
@@ -118,6 +121,13 @@ public class AutomaticBrightnessController {
     private static final int MSG_RUN_UPDATE = 6;
     private static final int MSG_INVALIDATE_PAUSED_SHORT_TERM_MODEL = 7;
 
+    // Type of a second light sensor, on the back of the device. Unset or 0 if there is none.
+    private static final String PROP_ASSIST_LIGHT_SENSOR_TYPE =
+            "sys.display.assist_light_sensor_type";
+
+    // How long the assist light sensor is ignored after the last torch was turned off.
+    private static final long TORCH_SETTLE_TIME_MILLIS = 1800;
+
     // Callbacks for requesting updates to the display's power state
     private final Callbacks mCallbacks;
 
@@ -126,6 +136,10 @@ public class AutomaticBrightnessController {
 
     // The light sensor, or null if not available or needed.
     private final Sensor mLightSensor;
+
+    // A second light sensor, or null. The ambient light level is the brighter of the two.
+    @Nullable
+    private final Sensor mAssistLightSensor;
 
     // The mapper to translate ambient lux to screen brightness in the range [0, 1.0].
     @NonNull
@@ -229,6 +243,17 @@ public class AutomaticBrightnessController {
 
     // A ring buffer containing all of the recent ambient light sensor readings.
     private AmbientLightRingBuffer mAmbientLightRingBuffer;
+
+    // The recent readings of the assist light sensor. Empty if they must not be used.
+    private final AmbientLightRingBuffer mAssistLightRingBuffer;
+
+    // The cameras whose torch is on. A torch can shine right into the assist light sensor.
+    private final ArraySet<String> mLitTorchIds = new ArraySet<>();
+
+    // Readings of the assist light sensor up to this time are ignored.
+    private long mTorchSettledTime;
+
+    private boolean mTorchCallbackRegistered;
 
     // The handler
     private AutomaticBrightnessHandler mHandler;
@@ -371,10 +396,14 @@ public class AutomaticBrightnessController {
         mHandler = new AutomaticBrightnessHandler(looper);
         mAmbientLightRingBuffer =
             new AmbientLightRingBuffer(mNormalLightSensorRate, mAmbientLightHorizonLong, mClock);
+        mAssistLightRingBuffer =
+            new AmbientLightRingBuffer(mNormalLightSensorRate, mAmbientLightHorizonLong, mClock);
 
         if (!DEBUG_PRETEND_LIGHT_SENSOR_ABSENT) {
             mLightSensor = lightSensor;
         }
+        final Sensor assistLightSensor = injector.getAssistLightSensor(sensorManager);
+        mAssistLightSensor = assistLightSensor == lightSensor ? null : assistLightSensor;
 
         mActivityTaskManager = ActivityTaskManager.getService();
         mPackageManager = mContext.getPackageManager();
@@ -509,6 +538,10 @@ public class AutomaticBrightnessController {
 
     public void stop() {
         setLightSensorEnabled(false);
+        if (mTorchCallbackRegistered) {
+            mTorchCallbackRegistered = false;
+            mInjector.unregisterTorchCallback(mContext, mTorchCallback);
+        }
         mSettingsObserver.stop();
     }
 
@@ -662,6 +695,7 @@ public class AutomaticBrightnessController {
         pw.println("Automatic Brightness Controller State:");
         pw.println("--------------------------------------");
         ipw.println("mLightSensor=" + mLightSensor);
+        ipw.println("mAssistLightSensor=" + mAssistLightSensor);
         ipw.println("mLightSensorEnabled=" + mLightSensorEnabled);
         ipw.println("mLightSensorEnableTime=" + TimeUtils.formatUptime(mLightSensorEnableTime));
         ipw.println("mCurrentLightSensorRate=" + mCurrentLightSensorRate);
@@ -677,6 +711,8 @@ public class AutomaticBrightnessController {
         ipw.println("mLastObservedLuxTime=" + TimeUtils.formatUptime(mLastObservedLuxTime));
         ipw.println("mRecentLightSamples=" + mRecentLightSamples);
         ipw.println("mAmbientLightRingBuffer=" + mAmbientLightRingBuffer);
+        ipw.println("mAssistLightRingBuffer=" + mAssistLightRingBuffer);
+        ipw.println("mLitTorchIds=" + mLitTorchIds);
         ipw.println("mScreenAutoBrightness=" + mScreenAutoBrightness);
         ipw.println("mDisplayPolicy=" + DisplayPowerRequest.policyToString(mDisplayPolicy));
         ipw.println("mShortTermModel=");
@@ -740,8 +776,7 @@ public class AutomaticBrightnessController {
                 mLightSensorEnableTime = mClock.uptimeMillis();
                 mCurrentLightSensorRate = mInitialLightSensorRate;
                 registerForegroundAppUpdater();
-                mSensorManager.registerListener(mLightSensorListener, mLightSensor,
-                        mCurrentLightSensorRate * 1000, mHandler);
+                registerLightSensorListener();
                 return true;
             }
         } else if (mLightSensorEnabled) {
@@ -755,12 +790,47 @@ public class AutomaticBrightnessController {
             mPreThresholdBrightness = PowerManager.BRIGHTNESS_INVALID_FLOAT;
             mRecentLightSamples = 0;
             mAmbientLightRingBuffer.clear();
+            mAssistLightRingBuffer.clear();
             mCurrentLightSensorRate = -1;
             mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
             unregisterForegroundAppUpdater();
             mSensorManager.unregisterListener(mLightSensorListener);
         }
         return false;
+    }
+
+    private void registerLightSensorListener() {
+        mSensorManager.registerListener(mLightSensorListener, mLightSensor,
+                mCurrentLightSensorRate * 1000, mHandler);
+        if (mAssistLightSensor != null) {
+            mSensorManager.registerListener(mLightSensorListener, mAssistLightSensor,
+                    mCurrentLightSensorRate * 1000, mHandler);
+        }
+    }
+
+    private void handleAssistLightSensorEvent(long time, float lux) {
+        if (!mTorchCallbackRegistered) {
+            mTorchCallbackRegistered = true;
+            mInjector.registerTorchCallback(mContext, mTorchCallback, mHandler);
+        }
+        if (!mLitTorchIds.isEmpty() || time <= mTorchSettledTime) {
+            return;
+        }
+        mAssistLightRingBuffer.prune(time - mAmbientLightHorizonLong);
+        mAssistLightRingBuffer.push(time, lux);
+        if (mAmbientLightRingBuffer.size() > 0) {
+            mHandler.removeMessages(MSG_UPDATE_AMBIENT_LUX);
+            updateAmbientLux(time);
+        }
+    }
+
+    private void setTorchLit(String cameraId, boolean lit) {
+        if (lit) {
+            mLitTorchIds.add(cameraId);
+            mAssistLightRingBuffer.clear();
+        } else if (mLitTorchIds.remove(cameraId) && mLitTorchIds.isEmpty()) {
+            mTorchSettledTime = mClock.getSensorEventScaleTime() + TORCH_SETTLE_TIME_MILLIS;
+        }
     }
 
     private void handleLightSensorEvent(long time, float lux) {
@@ -794,8 +864,7 @@ public class AutomaticBrightnessController {
             }
             mCurrentLightSensorRate = lightSensorRate;
             mSensorManager.unregisterListener(mLightSensorListener);
-            mSensorManager.registerListener(mLightSensorListener, mLightSensor,
-                    lightSensorRate * 1000, mHandler);
+            registerLightSensorListener();
         }
     }
 
@@ -830,10 +899,16 @@ public class AutomaticBrightnessController {
     }
 
     private float calculateAmbientLux(long now, long horizon) {
+        final float lux = calculateAmbientLux(mAmbientLightRingBuffer, now, horizon);
+        return mAssistLightRingBuffer.size() == 0 ? lux
+                : Math.max(lux, calculateAmbientLux(mAssistLightRingBuffer, now, horizon));
+    }
+
+    private float calculateAmbientLux(AmbientLightRingBuffer buffer, long now, long horizon) {
         if (mLoggingEnabled) {
             Slog.d(TAG, "calculateAmbientLux(" + now + ", " + horizon + ")");
         }
-        final int N = mAmbientLightRingBuffer.size();
+        final int N = buffer.size();
         if (N == 0) {
             Slog.e(TAG, "calculateAmbientLux: No ambient light readings available");
             return -1;
@@ -843,7 +918,7 @@ public class AutomaticBrightnessController {
         int endIndex = 0;
         final long horizonStartTime = now - horizon;
         for (int i = 0; i < N-1; i++) {
-            if (mAmbientLightRingBuffer.getTime(i + 1) <= horizonStartTime) {
+            if (buffer.getTime(i + 1) <= horizonStartTime) {
                 endIndex++;
             } else {
                 break;
@@ -851,14 +926,14 @@ public class AutomaticBrightnessController {
         }
         if (mLoggingEnabled) {
             Slog.d(TAG, "calculateAmbientLux: selected endIndex=" + endIndex + ", point=(" +
-                    mAmbientLightRingBuffer.getTime(endIndex) + ", " +
-                    mAmbientLightRingBuffer.getLux(endIndex) + ")");
+                    buffer.getTime(endIndex) + ", " +
+                    buffer.getLux(endIndex) + ")");
         }
         float sum = 0;
         float totalWeight = 0;
         long endTime = AMBIENT_LIGHT_PREDICTION_TIME_MILLIS;
         for (int i = N - 1; i >= endIndex; i--) {
-            long eventTime = mAmbientLightRingBuffer.getTime(i);
+            long eventTime = buffer.getTime(i);
             if (i == endIndex && eventTime < horizonStartTime) {
                 // If we're at the final value, make sure we only consider the part of the sample
                 // within our desired horizon.
@@ -866,7 +941,7 @@ public class AutomaticBrightnessController {
             }
             final long startTime = eventTime - now;
             float weight = calculateWeight(startTime, endTime);
-            float lux = mAmbientLightRingBuffer.getLux(i);
+            float lux = buffer.getLux(i);
             if (mLoggingEnabled) {
                 Slog.d(TAG, "calculateAmbientLux: [" + startTime + ", " + endTime + "]: " +
                         "lux=" + lux + ", " +
@@ -895,26 +970,40 @@ public class AutomaticBrightnessController {
     }
 
     private long nextAmbientLightBrighteningTransition(long time) {
-        final int N = mAmbientLightRingBuffer.size();
+        // Brightening may follow either sensor
+        final long next = nextAmbientLightBrighteningTransition(mAmbientLightRingBuffer, time);
+        return mAssistLightRingBuffer.size() == 0 ? next : Math.min(next,
+                nextAmbientLightBrighteningTransition(mAssistLightRingBuffer, time));
+    }
+
+    private long nextAmbientLightBrighteningTransition(AmbientLightRingBuffer buffer, long time) {
+        final int N = buffer.size();
         long earliestValidTime = time;
         for (int i = N - 1; i >= 0; i--) {
-            if (mAmbientLightRingBuffer.getLux(i) <= mAmbientBrighteningThreshold) {
+            if (buffer.getLux(i) <= mAmbientBrighteningThreshold) {
                 break;
             }
-            earliestValidTime = mAmbientLightRingBuffer.getTime(i);
+            earliestValidTime = buffer.getTime(i);
         }
         return earliestValidTime + (isInIdleMode()
                 ? mBrighteningLightDebounceConfigIdle : mBrighteningLightDebounceConfig);
     }
 
     private long nextAmbientLightDarkeningTransition(long time) {
-        final int N = mAmbientLightRingBuffer.size();
+        // Darkening needs both sensors to agree
+        final long next = nextAmbientLightDarkeningTransition(mAmbientLightRingBuffer, time);
+        return mAssistLightRingBuffer.size() == 0 ? next : Math.max(next,
+                nextAmbientLightDarkeningTransition(mAssistLightRingBuffer, time));
+    }
+
+    private long nextAmbientLightDarkeningTransition(AmbientLightRingBuffer buffer, long time) {
+        final int N = buffer.size();
         long earliestValidTime = time;
         for (int i = N - 1; i >= 0; i--) {
-            if (mAmbientLightRingBuffer.getLux(i) >= mAmbientDarkeningThreshold) {
+            if (buffer.getLux(i) >= mAmbientDarkeningThreshold) {
                 break;
             }
-            earliestValidTime = mAmbientLightRingBuffer.getTime(i);
+            earliestValidTime = buffer.getTime(i);
         }
         return earliestValidTime + (isInIdleMode()
                 ? mDarkeningLightDebounceConfigIdle : mDarkeningLightDebounceConfig);
@@ -927,6 +1016,15 @@ public class AutomaticBrightnessController {
     }
 
     private void updateAmbientLux(long time) {
+        if (mAssistLightRingBuffer.size() > 0) {
+            // The sensors can report out of order, and a reading from after the given time would
+            // get a negative weight.
+            time = Math.max(time, Math.max(mAmbientLightRingBuffer.getNewestTime(),
+                    mAssistLightRingBuffer.getNewestTime()));
+            mAmbientLightRingBuffer.prune(time - mAmbientLightHorizonLong);
+            mAssistLightRingBuffer.prune(time - mAmbientLightHorizonLong);
+        }
+
         // If the light sensor was just turned on then immediately update our initial
         // estimate of the current ambient light level.
         if (!mAmbientLuxValid) {
@@ -1469,13 +1567,29 @@ public class AutomaticBrightnessController {
                     Slog.e(TAG, "Light sensor reported NaN lux value, ignoring.");
                     return;
                 }
-                handleLightSensorEvent(time, lux);
+                if (mAssistLightSensor != null && event.sensor == mAssistLightSensor) {
+                    handleAssistLightSensorEvent(time, lux);
+                } else {
+                    handleLightSensorEvent(time, lux);
+                }
             }
         }
 
         @Override
         public void onAccuracyChanged(Sensor sensor, int accuracy) {
             // Not used.
+        }
+    };
+
+    private final CameraManager.TorchCallback mTorchCallback = new CameraManager.TorchCallback() {
+        @Override
+        public void onTorchModeChanged(String cameraId, boolean enabled) {
+            setTorchLit(cameraId, enabled);
+        }
+
+        @Override
+        public void onTorchModeUnavailable(String cameraId) {
+            setTorchLit(cameraId, false);
         }
     };
 
@@ -1606,6 +1720,10 @@ public class AutomaticBrightnessController {
 
         public long getTime(int index) {
             return mRingTime[offsetOf(index)];
+        }
+
+        public long getNewestTime() {
+            return mCount == 0 ? Long.MIN_VALUE : getTime(mCount - 1);
         }
 
         public long[] getAllTimestamps() {
@@ -1742,6 +1860,36 @@ public class AutomaticBrightnessController {
 
         Clock createClock() {
             return new RealClock();
+        }
+
+        @Nullable
+        Sensor getAssistLightSensor(SensorManager sensorManager) {
+            final int type = SystemProperties.getInt(PROP_ASSIST_LIGHT_SENSOR_TYPE, 0);
+            return type == 0 ? null : sensorManager.getDefaultSensor(type);
+        }
+
+        // Calls into the camera service can block, so they stay off the display thread.
+        void registerTorchCallback(Context context, CameraManager.TorchCallback callback,
+                Handler handler) {
+            getBackgroundThreadHandler().post(() -> {
+                try {
+                    context.getSystemService(CameraManager.class)
+                            .registerTorchCallback(callback, handler);
+                } catch (RuntimeException e) {
+                    Slog.e(TAG, "Failed to register the torch callback", e);
+                }
+            });
+        }
+
+        void unregisterTorchCallback(Context context, CameraManager.TorchCallback callback) {
+            getBackgroundThreadHandler().post(() -> {
+                try {
+                    context.getSystemService(CameraManager.class)
+                            .unregisterTorchCallback(callback);
+                } catch (RuntimeException e) {
+                    Slog.e(TAG, "Failed to unregister the torch callback", e);
+                }
+            });
         }
     }
 }
