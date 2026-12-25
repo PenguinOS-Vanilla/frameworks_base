@@ -26,6 +26,8 @@ import static com.android.server.display.TestUtilsKt.createSensorEvent;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
@@ -43,6 +45,7 @@ import android.content.pm.ApplicationInfo;
 import android.hardware.Sensor;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.camera2.CameraManager;
 import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
 import android.os.Handler;
 import android.os.PowerManager;
@@ -96,6 +99,8 @@ public class AutomaticBrightnessControllerTest {
     private Context mContext;
     private AutomaticBrightnessController mController;
     private Sensor mLightSensor;
+    private Sensor mAssistLightSensor;
+    private CameraManager.TorchCallback mTorchCallback;
 
     @Mock SensorManager mSensorManager;
     @Mock BrightnessMappingStrategy mBrightnessMappingStrategy;
@@ -155,6 +160,24 @@ public class AutomaticBrightnessControllerTest {
                     @Override
                     public Handler getBackgroundThreadHandler() {
                         return mNoOpHandler;
+                    }
+
+                    @Override
+                    Sensor getAssistLightSensor(SensorManager sensorManager) {
+                        return mAssistLightSensor;
+                    }
+
+                    @Override
+                    void registerTorchCallback(Context context,
+                            CameraManager.TorchCallback callback, Handler handler) {
+                        mTorchCallback = callback;
+                    }
+
+                    @Override
+                    void unregisterTorchCallback(Context context,
+                            CameraManager.TorchCallback callback) {
+                        assertEquals(mTorchCallback, callback);
+                        mTorchCallback = null;
                     }
 
                     @Override
@@ -1492,5 +1515,187 @@ public class AutomaticBrightnessControllerTest {
                 (mClock.now() + ANDROID_SLEEP_TIME) * NANO_SECONDS_MULTIPLIER));
         assertEquals(Math.abs(mController.getAmbientLux() - prevLux), mController.getLuxDelta(),
                 EPSILON);
+    }
+
+    // The controller averages in the last moment of the previous reading.
+    private static final float LUX_TOLERANCE = 10;
+
+    private SensorEventListener setupControllerWithAssistLightSensor() {
+        mAssistLightSensor = createSensor(/* type= */ 33171055, "Rear Light Sensor");
+        setupController(INVALID_LUX, BrightnessMappingStrategy.INVALID_NITS,
+                /* applyDebounce= */ false, /* useHorizon= */ false);
+        when(mAmbientBrightnessThresholds.getBrighteningThreshold(anyFloat()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(mAmbientBrightnessThresholds.getDarkeningThreshold(anyFloat()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        ArgumentCaptor<SensorEventListener> listenerCaptor =
+                ArgumentCaptor.forClass(SensorEventListener.class);
+        verify(mSensorManager).registerListener(listenerCaptor.capture(), eq(mAssistLightSensor),
+                eq(INITIAL_LIGHT_SENSOR_RATE * 1000), any(Handler.class));
+        return listenerCaptor.getValue();
+    }
+
+    private void sendLux(SensorEventListener listener, Sensor sensor, float lux) {
+        mClock.fastForward(10);
+        sendLuxAt(listener, sensor, lux, mClock.now());
+    }
+
+    private void sendLuxAt(SensorEventListener listener, Sensor sensor, float lux, long time) {
+        listener.onSensorChanged(createSensorEvent(sensor, lux,
+                (time + ANDROID_SLEEP_TIME) * NANO_SECONDS_MULTIPLIER));
+    }
+
+    @Test
+    public void testAssist_brighterRearWins() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+
+        sendLux(listener, mLightSensor, 100);
+        sendLux(listener, mAssistLightSensor, 1000);
+
+        assertEquals(1000, mController.getAmbientLux(), EPSILON);
+    }
+
+    @Test
+    public void testAssist_darkerRearIgnored() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+
+        sendLux(listener, mLightSensor, 500);
+        sendLux(listener, mAssistLightSensor, 0);
+
+        assertEquals(500, mController.getAmbientLux(), EPSILON);
+    }
+
+    @Test
+    public void testAssist_darkensOnlyWhenBothDark() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+        sendLux(listener, mLightSensor, 1000);
+        sendLux(listener, mAssistLightSensor, 1000);
+
+        sendLux(listener, mLightSensor, 10);
+        assertEquals(1000, mController.getAmbientLux(), EPSILON);
+
+        sendLux(listener, mAssistLightSensor, 10);
+        assertEquals(10, mController.getAmbientLux(), LUX_TOLERANCE);
+    }
+
+    @Test
+    public void testAssist_outOfOrderTimestampsStayInRange() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+        long start = mClock.now();
+        sendLuxAt(listener, mLightSensor, 0, start);
+        sendLuxAt(listener, mAssistLightSensor, 0, start);
+        sendLuxAt(listener, mAssistLightSensor, 20000, start + 600);
+
+        // Older than the rear sample that was already handled
+        sendLuxAt(listener, mLightSensor, 0, start + 100);
+
+        assertTrue(mController.getAmbientLux() > 15000);
+        assertTrue(mController.getAmbientLux() <= 20000);
+    }
+
+    @Test
+    public void testAssist_rearBeforeFrontDoesNothing() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+
+        sendLux(listener, mAssistLightSensor, 1000);
+        assertFalse(mController.hasValidAmbientLux());
+
+        sendLux(listener, mLightSensor, 100);
+        assertEquals(1000, mController.getAmbientLux(), EPSILON);
+    }
+
+    @Test
+    public void testAssist_nanIgnored() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+
+        sendLux(listener, mLightSensor, 100);
+        sendLux(listener, mAssistLightSensor, Float.NaN);
+
+        assertEquals(100, mController.getAmbientLux(), EPSILON);
+    }
+
+    @Test
+    public void testAssist_initialTorchOffDoesNotBlockRear() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+        sendLux(listener, mLightSensor, 100);
+        sendLux(listener, mAssistLightSensor, 100);
+
+        mTorchCallback.onTorchModeChanged("0", false);
+        mTorchCallback.onTorchModeChanged("1", false);
+        sendLux(listener, mAssistLightSensor, 1000);
+
+        assertEquals(1000, mController.getAmbientLux(), LUX_TOLERANCE);
+    }
+
+    @Test
+    public void testAssist_torchSamplesDropped() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+        sendLux(listener, mLightSensor, 100);
+        sendLux(listener, mAssistLightSensor, 100);
+
+        mTorchCallback.onTorchModeChanged("0", true);
+        mTorchCallback.onTorchModeChanged("1", true);
+        sendLux(listener, mAssistLightSensor, 20000);
+        mTorchCallback.onTorchModeChanged("1", false);
+        sendLux(listener, mAssistLightSensor, 20000);
+        sendLux(listener, mLightSensor, 100);
+        assertEquals(100, mController.getAmbientLux(), EPSILON);
+
+        mTorchCallback.onTorchModeUnavailable("0");
+        long torchOff = mClock.now();
+        sendLuxAt(listener, mAssistLightSensor, 1000, torchOff + 1799);
+        assertEquals(100, mController.getAmbientLux(), EPSILON);
+        sendLuxAt(listener, mAssistLightSensor, 1000, torchOff + 1801);
+        assertEquals(1000, mController.getAmbientLux(), EPSILON);
+    }
+
+    @Test
+    public void testAssist_torchOnFallsBackToFront() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+        sendLux(listener, mLightSensor, 100);
+        sendLux(listener, mAssistLightSensor, 1000);
+        assertEquals(1000, mController.getAmbientLux(), EPSILON);
+
+        mTorchCallback.onTorchModeChanged("0", true);
+        sendLux(listener, mLightSensor, 100);
+
+        assertEquals(100, mController.getAmbientLux(), EPSILON);
+    }
+
+    @Test
+    public void testAssist_nullSensorRegistersFrontOnly() {
+        // The controller from setUp() has no assist light sensor
+        verify(mSensorManager).registerListener(any(SensorEventListener.class),
+                any(Sensor.class), anyInt(), any(Handler.class));
+        assertNull(mTorchCallback);
+    }
+
+    @Test
+    public void testAssist_frontSensorIsNotUsedTwice() {
+        mAssistLightSensor = mLightSensor;
+        clearInvocations(mSensorManager);
+        setupController(INVALID_LUX, BrightnessMappingStrategy.INVALID_NITS,
+                /* applyDebounce= */ false, /* useHorizon= */ false);
+
+        ArgumentCaptor<SensorEventListener> listenerCaptor =
+                ArgumentCaptor.forClass(SensorEventListener.class);
+        verify(mSensorManager).registerListener(listenerCaptor.capture(), eq(mLightSensor),
+                anyInt(), any(Handler.class));
+        sendLux(listenerCaptor.getValue(), mLightSensor, 100);
+
+        assertEquals(100, mController.getAmbientLux(), EPSILON);
+    }
+
+    @Test
+    public void testAssist_stopReleasesEverything() {
+        SensorEventListener listener = setupControllerWithAssistLightSensor();
+        sendLux(listener, mAssistLightSensor, 100);
+        assertTrue(mTorchCallback != null);
+
+        mController.stop();
+
+        verify(mSensorManager).unregisterListener(listener);
+        assertNull(mTorchCallback);
     }
 }
