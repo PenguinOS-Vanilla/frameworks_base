@@ -101,7 +101,7 @@ public class DozeScreenOffPeekController implements DozeMachine.Part {
     private boolean shouldSkipForPocket() {
         final int userId = mUserTracker.getUserId();
         final boolean pocketJudgeEnabled = Settings.System.getIntForUser(
-                mContext.getContentResolver(), Settings.System.POCKET_JUDGE, 0, userId) == 1;
+                mContext.getContentResolver(), Settings.System.POCKET_JUDGE, 1, userId) == 1;
         return pocketJudgeEnabled && mPocketManager != null && mPocketManager.isDeviceInPocket();
     }
 
