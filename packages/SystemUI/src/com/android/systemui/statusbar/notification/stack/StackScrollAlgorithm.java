@@ -96,7 +96,6 @@ public class StackScrollAlgorithm {
     // mFullQsHeadsUpTop is only valid when SceneContainerFlag is on.
     private float mFullQsHeadsUpTop = -1;
     // Penguin: card stack, see CardDeck.
-    private static final float STACK_Z_STEP = 1f;
     private float mStackTranslationDamping;
     private float mStackScaleDamping;
     private float mStackFadeOut;
@@ -110,7 +109,7 @@ public class StackScrollAlgorithm {
     private final ArrayList<Float> mStackHeaderCovers = new ArrayList<>();
     private final ArraySet<ExpandableNotificationRow> mStackedRows = new ArraySet<>();
     private final ArraySet<ExpandableNotificationRow> mStackedNow = new ArraySet<>();
-    // How deep in the shade's deck each card is, 1 for the first card behind. Kept apart from the
+    // How deep in the deck each card is, 1 for the first card behind. Kept apart from the
     // Z translation: a child with a Z is drawn in a separate pass without the clip that cuts it
     // along the cards in front, so the deck cards stay at Z 0.
     private final ArrayMap<ExpandableNotificationRow, Integer> mDeckDepth = new ArrayMap<>();
@@ -458,8 +457,8 @@ public class StackScrollAlgorithm {
             state.setYTranslation(MathUtils.lerp(state.getYTranslation(),
                     bottom - state.height * scale, fold), "StackScrollAlgorithm.lockscreenDeck");
             state.location = ExpandableViewState.LOCATION_BOTTOM_STACK_PEEKING;
-            state.setZTranslation(MathUtils.lerp(state.getZTranslation(),
-                    baseZ - index * STACK_Z_STEP, fold));
+            state.setZTranslation(baseZ);
+            mDeckDepth.put(row, index);
             if (!inDeck) {
                 state.setAlpha(state.getAlpha() * (1f - fold),
                         "StackScrollAlgorithm.lockscreenDeck");

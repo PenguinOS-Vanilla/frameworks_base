@@ -607,7 +607,7 @@ public class NotificationShelf extends ActivatableNotificationView {
                     expandingAnimated, isLastChild, shelfClipStart);
 
             // TODO(b/172289889) scale mPaddingBetweenElements with expansion amount
-            if (mCardStack || ViewState.getFinalTranslationZ(child) < baseZHeight) {
+            if (mCardStack || mHostLayout.isDeckRow(child)) {
                 // Penguin: stacked cards are not cut off at the shelf: they are scaled down, so
                 // their laid out height overstates where they end.
                 notificationClipEnd = Float.MAX_VALUE;

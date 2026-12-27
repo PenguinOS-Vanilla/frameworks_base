@@ -7990,9 +7990,8 @@ public class NotificationStackScrollLayout
                 && ((CardDeck.getEnabled() && isDeckRow(row)) || overlapsEarlierRow(row));
     }
 
-    private boolean isDeckRow(View row) {
-        return mStackScrollAlgorithm.getCardDeckDepth(row) > 0
-                || row.getTranslationZ() < mAmbientState.getBaseZHeight();
+    public boolean isDeckRow(View row) {
+        return mStackScrollAlgorithm.getCardDeckDepth(row) > 0;
     }
 
     /**
