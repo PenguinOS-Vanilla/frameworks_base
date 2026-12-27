@@ -16,6 +16,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.database.ContentObserver
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemProperties
@@ -957,7 +958,7 @@ object LiquidGlassTune {
 
     internal fun setPolling(on: Boolean) {
         handler.removeCallbacks(poll)
-        if (on) handler.post(poll)
+        if (on && Build.IS_DEBUGGABLE) handler.post(poll)
     }
 
     // The QS look set on Penguin Laboratory's Liquid Glass page, laid over the tuned defaults.
