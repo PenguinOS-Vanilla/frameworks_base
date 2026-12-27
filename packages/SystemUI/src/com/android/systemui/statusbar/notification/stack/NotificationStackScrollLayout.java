@@ -3710,9 +3710,7 @@ public class NotificationStackScrollLayout
             if (SceneContainerFlag.isEnabled()) {
                 row.setOnKeyguard(mIsOnLockscreen);
             }
-            if (mBlurRegionsSuppressed) {
-                row.setBlurRegionSuppressed(true);
-            }
+            row.setBlurRegionSuppressed(mBlurRegionsSuppressed);
             row.setBlurRegionFade(mBlurRegionFade * restackAlpha(row));
         }
         generateAddAnimation(child, false /* fromMoreCard */);

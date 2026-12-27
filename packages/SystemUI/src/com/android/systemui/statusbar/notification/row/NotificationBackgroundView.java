@@ -94,6 +94,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private float mBlurRegionFade = 1f;
     private float mBlurViewAlpha = 1f;
     private float mAppearAlpha = 1f;
+    private boolean mBlurAttached;
     // The part of the card inside the stack's clip. A window blur region ignores the clips of the
     // views around it, so without this the frost shows past the stack's edges as it scrolls.
     private int mBlurClipTop = Integer.MIN_VALUE;
@@ -468,6 +469,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
             if (mBackgroundBlurDrawable != null) {
                 mBackgroundBlurDrawable.setCallback(null);
+                // Only an invisible drawable leaves the window's list of blur regions.
+                mBackgroundBlurDrawable.setAlpha(0);
             }
             mBackgroundBlurDrawable = null;
             mCosMaterial = 0;
@@ -513,12 +516,20 @@ public class NotificationBackgroundView extends View implements Dumpable,
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        mBlurAttached = true;
+        if (mBackgroundBlurDrawable != null) {
+            mBackgroundBlurDrawable.setAlpha(blurRegionAlpha());
+        }
         LockscreenStack.addArtListener(mArtListener);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         LockscreenStack.removeArtListener(mArtListener);
+        mBlurAttached = false;
+        if (mBackgroundBlurDrawable != null) {
+            mBackgroundBlurDrawable.setAlpha(0);
+        }
         super.onDetachedFromWindow();
     }
 
@@ -781,7 +792,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     private int blurRegionAlpha() {
-        return mBlurRegionSuppressed
+        return mBlurRegionSuppressed || !mBlurAttached
                 ? 0 : Math.round(mDrawableAlpha * mBlurRegionFade * mBlurViewAlpha * mAppearAlpha);
     }
 
