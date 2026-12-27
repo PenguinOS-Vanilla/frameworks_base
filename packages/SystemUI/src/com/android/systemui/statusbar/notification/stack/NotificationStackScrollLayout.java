@@ -554,11 +554,7 @@ public class NotificationStackScrollLayout
      * The clip path used to clip the view in a rounded way.
      */
     private final Path mRoundedClipPath = new Path();
-    private final Path mCardClipNotch = new Path();
-    private final Path mCardClipRound = new Path();
-    private float mCardClipLeft;
-    private float mCardClipRight;
-    private float mCardClipRadius;
+    private final Path mCardTopPath = new Path();
 
     /** The clip path defining where we are NOT allowed to draw. */
     private final Path mNegativeRoundedClipPath = new Path();
@@ -704,7 +700,6 @@ public class NotificationStackScrollLayout
     // Each frame, as cards move and fade through their own render properties without a redraw
     // of this layout.
     private final ViewTreeObserver.OnPreDrawListener mBackdropUpdater = () -> {
-        updateCardClipTop();
         updateGlassBackdrop();
         updateBlurClips();
         return true;
@@ -7481,50 +7476,28 @@ public class NotificationStackScrollLayout
             mRoundedClipPath.addRoundRect(
                     bounds.getLeft(), bounds.getTop(), bounds.getRight(), bounds.getBottom(),
                     mRoundedClipCornerRadii, Path.Direction.CW);
-            roundCardClipTop(shape);
         }
     }
 
-    /**
-     * Penguin: the stack's top edge is flat once the shade is open, so a card scrolled under it
-     * would lose its corners there. Round the clip where the card column meets it.
-     */
-    private void roundCardClipTop(ShadeScrimShape shape) {
-        mCardClipLeft = mSidePaddings;
-        mCardClipRight = getWidth() - mSidePaddings;
-        mCardClipRadius = cardClipRadius();
-        final float r = mCardClipRadius;
-        final float top = shape.getBounds().getTop();
-        if (shape.getTopRadius() != 0 || r <= 0f || mCardClipRight - mCardClipLeft < 2f * r) {
-            return;
-        }
-        mCardClipNotch.reset();
-        mCardClipNotch.addRect(mCardClipLeft, top, mCardClipRight, top + r, Path.Direction.CW);
-        mCardClipRound.reset();
-        mCardClipRound.addRoundRect(mCardClipLeft, top, mCardClipRight, top + 2f * r, r, r,
-                Path.Direction.CW);
-        mCardClipNotch.op(mCardClipRound, Path.Op.DIFFERENCE);
-        mRoundedClipPath.op(mCardClipNotch, Path.Op.DIFFERENCE);
-    }
-
-    private float cardClipRadius() {
-        for (int i = 0; i < getChildCount(); i++) {
-            if (getChildAt(i) instanceof ExpandableNotificationRow row) {
-                return row.getMaxRadius();
-            }
-        }
-        return getResources().getDimensionPixelSize(R.dimen.notification_corner_radius);
-    }
-
-    /** The card column or radius moved since the clip was built: build it again. */
-    private void updateCardClipTop() {
+    /** Penguin: rounds a card cut by the flat top edge; only a round rect clips on the GPU. */
+    private int roundCardTop(Canvas canvas, View child) {
         final ShadeScrimShape shape = mScrollViewFields.clippingShape;
-        if (shape == null || getWidth() == 0) return;
-        if (mCardClipLeft != mSidePaddings || mCardClipRight != getWidth() - mSidePaddings
-                || mCardClipRadius != cardClipRadius()) {
-            buildClippingShapePath(shape);
-            invalidate();
+        if (shape == null || shape.getTopRadius() != 0 || mLaunchingNotification
+                || mSwitchArcProgress >= 0f || !(child instanceof ExpandableNotificationRow row)) {
+            return -1;
         }
+        final float edge = shape.getBounds().getTop();
+        final float top = row.getTop() + row.getTranslationY();
+        final float bottom = top + row.getActualHeight();
+        final float radius = row.getMaxRadius();
+        if (radius <= 0f || top >= edge || bottom <= edge) return -1;
+        final float left = row.getLeft() + row.getTranslationX();
+        mCardTopPath.reset();
+        mCardTopPath.addRoundRect(left, edge, left + row.getWidth(),
+                bottom + 2f * radius, radius, radius, Path.Direction.CW);
+        final int saveCount = canvas.save();
+        canvas.clipPath(mCardTopPath);
+        return saveCount;
     }
 
     @Override
@@ -7887,9 +7860,11 @@ public class NotificationStackScrollLayout
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         int arcSave = prepareSwitchArcCanvas(canvas, child);
+        int topSave = roundCardTop(canvas, child);
         try {
             return drawChildUnbowed(canvas, child, drawingTime);
         } finally {
+            if (topSave >= 0) canvas.restoreToCount(topSave);
             if (arcSave >= 0) canvas.restoreToCount(arcSave);
         }
     }
