@@ -66,6 +66,7 @@ public final class BackgroundBlurDrawable extends Drawable {
     // RenderThread to avoid interference with UiThread updates.
     private int mBlurRadius;
     private int mMaterial;
+    private int mDepth;
     private float mCornerRadiusTLX;
 
     private float mCornerRadiusTLY;
@@ -159,6 +160,14 @@ public final class BackgroundBlurDrawable extends Drawable {
      */
     public void setXfermode(@Nullable Xfermode xfermode) {
         mPaint.setXfermode(xfermode);
+    }
+
+    /** Regions with a greater depth are drawn behind the others. */
+    public void setDepth(int depth) {
+        if (mDepth != depth) {
+            mDepth = depth;
+            mAggregator.onBlurDrawableUpdated(this);
+        }
     }
 
     public void setMaterial(int material) {
@@ -259,10 +268,8 @@ public final class BackgroundBlurDrawable extends Drawable {
         mTmpRadii[5] = mCornerRadiusBLY;
         mTmpRadii[6] = mCornerRadiusBRX;
         mTmpRadii[7] = mCornerRadiusBRY;
+        // Built while hidden too, as an alpha change alone does not rebuild it.
         mRectPath.reset();
-        if (getAlpha() == 0 || !isVisible()) {
-            return;
-        }
         Rect bounds = getBounds();
         mRectPath.addRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, mTmpRadii,
                 Path.Direction.CW);
@@ -453,9 +460,12 @@ public final class BackgroundBlurDrawable extends Drawable {
         @UiThread
         public BlurRegion[] getBlurRegionsCopyForRT() {
             if (mHasUiUpdates) {
-                mTmpBlurRegionsForFrame = new BlurRegion[mDrawables.size()];
-                for (int i = 0; i < mDrawables.size(); i++) {
-                    mTmpBlurRegionsForFrame[i] = new BlurRegion(mDrawables.valueAt(i));
+                // Drawn in this order; the set has none.
+                final ArrayList<BackgroundBlurDrawable> drawables = new ArrayList<>(mDrawables);
+                drawables.sort((a, b) -> Integer.compare(b.mDepth, a.mDepth));
+                mTmpBlurRegionsForFrame = new BlurRegion[drawables.size()];
+                for (int i = 0; i < drawables.size(); i++) {
+                    mTmpBlurRegionsForFrame[i] = new BlurRegion(drawables.get(i));
                 }
                 mHasUiUpdates = false;
             }
