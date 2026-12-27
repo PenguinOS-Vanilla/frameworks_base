@@ -71,7 +71,12 @@ fun CosShadeGlass(state: SceneTransitionLayoutState) {
     if (com.android.systemui.penguin.CornerGlass.active) return
     val dark = isSystemInDarkTheme()
     // The glass region takes the launch fade itself, see glassBlurRegion.
-    val visibility = remember(state) { { shadeVisibility(state) } }
+    val visibility =
+        remember(state) {
+            { maxOf(shadeVisibility(state), leadingBlur(shadeSceneVisibility(state))) }
+        }
+    // The lock wallpaper shows clear behind the shade instead, see ShadeLockWallpaperLayer.
+    if (rememberShadeLockWallpaper()) return
     if (!com.android.systemui.penguin.rememberShadeBlur()) {
         // Shade blur off: AOSP's solid panel tone behind both shades, like Lunaris.
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -104,7 +109,7 @@ fun CosShadeGlass(state: SceneTransitionLayoutState) {
     }
 }
 
-private fun shadeVisibility(state: SceneTransitionLayoutState): Float {
+internal fun shadeVisibility(state: SceneTransitionLayoutState): Float {
     val transition = state.currentTransition
     if (
         transition is TransitionState.Transition.ReplaceOverlay &&

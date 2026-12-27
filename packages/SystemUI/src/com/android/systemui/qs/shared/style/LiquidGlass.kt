@@ -5,6 +5,8 @@
 
 package com.android.systemui.qs.shared.style
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.BlurMaskFilter
@@ -24,6 +26,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +38,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -45,11 +50,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -75,6 +82,7 @@ import com.android.internal.graphics.drawable.AxBlurCustomization
 import com.android.internal.graphics.drawable.AxBlurRimPainter
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.penguin.CosFeatures
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.ShadeLaunchFade
 import com.android.systemui.penguin.rememberCosFeature
@@ -82,6 +90,7 @@ import com.android.systemui.res.R
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,6 +136,33 @@ object LiquidGlass {
                     }
             }
 
+    private var notifLookState: State<Int>? = null
+
+    fun notifLookGeneration(context: Context): State<Int> =
+        notifLookState
+            ?: synchronized(this) {
+                notifLookState
+                    ?: run {
+                        val resolver = context.applicationContext.contentResolver
+                        val value = mutableStateOf(0)
+                        val observer =
+                            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                                override fun onChange(selfChange: Boolean) {
+                                    value.value++
+                                }
+                            }
+                        for (key in NOTIF_KEYS) {
+                            resolver.registerContentObserver(
+                                Settings.Secure.getUriFor(key),
+                                false,
+                                observer,
+                                UserHandle.USER_ALL,
+                            )
+                        }
+                        value.also { notifLookState = it }
+                    }
+            }
+
     private var plainDualToneState: State<Boolean>? = null
 
     /**
@@ -159,6 +195,39 @@ object LiquidGlass {
                             UserHandle.USER_ALL,
                         )
                         value.also { plainDualToneState = it }
+                    }
+            }
+
+    private const val LENS_SETTING = "penguin_liquid_glass_lens"
+    private var lensState: State<Boolean>? = null
+
+    /** SurfaceFlinger draws the Liquid lens, so surfaces over it keep their fills light. */
+    fun lens(context: Context): State<Boolean> =
+        lensState
+            ?: synchronized(this) {
+                lensState
+                    ?: run {
+                        val resolver = context.applicationContext.contentResolver
+                        val read = {
+                            Settings.Secure.getIntForUser(
+                                resolver,
+                                LENS_SETTING,
+                                0,
+                                UserHandle.USER_CURRENT,
+                            ) != 0
+                        }
+                        val value = mutableStateOf(read())
+                        resolver.registerContentObserver(
+                            Settings.Secure.getUriFor(LENS_SETTING),
+                            false,
+                            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                                override fun onChange(selfChange: Boolean) {
+                                    value.value = read()
+                                }
+                            },
+                            UserHandle.USER_ALL,
+                        )
+                        value.also { lensState = it }
                     }
             }
 
@@ -252,9 +321,75 @@ object LiquidGlass {
         return context.createConfigurationContext(dark)
     }
 
+    private fun night(context: Context): Boolean =
+        context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /** NotificationBackgroundView's light-theme frost over the shade glass. */
+    private const val SHADE_CARD_LIGHT_FROST = 0xA6F2F2F2.toInt()
+
+    /** Matches NotificationBackgroundView's setTint with its normal colour. */
+    @JvmStatic
+    fun shadeCardFill(context: Context): Int {
+        if (!isEnabled(context)) {
+            return com.android.systemui.common.shared.colors.SurfaceEffectColors
+                .surfaceEffect1(context)
+        }
+        val frost = clearGlassFrost(context)
+        if (frost >= 0f) return tintNotification(context, clearGlassSurface(frost))
+        val surface =
+            when {
+                com.android.systemui.penguin.CosFeatures.isOn(context, CosFeature.ShadeLook) ->
+                    if (night(context) || smokyCards(context)) android.graphics.Color.TRANSPARENT
+                    else SHADE_CARD_LIGHT_FROST
+                !night(context) -> LiquidGlassTune.axTinted(SHADE_CARD_LIGHT_FROST)
+                else -> viewSurface()
+            }
+        return tintNotification(context, surface)
+    }
+
+    /** Matches NotificationBackgroundView.surfaceFor with its normal colour. */
+    @JvmStatic
+    fun notificationCardFill(context: Context): Int {
+        if (!isEnabled(context)) {
+            return com.android.systemui.common.shared.colors.SurfaceEffectColors
+                .surfaceEffect1(context)
+        }
+        val frost = clearGlassFrost(context)
+        if (frost >= 0f) return tintNotification(context, clearGlassSurface(frost))
+        val surface =
+            if (night(context) || smokyCards(context)) viewSurface()
+            else LiquidGlassTune.axTinted(SHADE_CARD_LIGHT_FROST)
+        return tintNotification(context, surface)
+    }
+
+    @JvmStatic
+    fun shadeCardMaterial(context: Context): Int =
+        if (isEnabled(context) &&
+            com.android.systemui.penguin.CosFeatures.isOn(context, CosFeature.ShadeLook)
+        ) {
+            if (night(context)) 7 else 8
+        } else {
+            0
+        }
+
+    /** In pixels; 0 without Liquid Glass, where the cards sit on the shade's blur. */
+    @JvmStatic
+    fun shadeCardBlurRadius(context: Context): Int {
+        if (!isEnabled(context)) return 0
+        val res = context.resources
+        val radius =
+            if (shadeCardMaterial(context) != 0) (36f * res.displayMetrics.density).roundToInt()
+            else res.getDimensionPixelSize(R.dimen.notification_background_blur_radius)
+        return maxOf(1, (radius * notifLook(context, NOTIF_BLUR, 100) / 100f).roundToInt())
+    }
+
     @JvmStatic
     fun notificationGap(res: Resources, default: Int): Int =
-        if (state?.value == true) (NOTIFICATION_GAP_DP * res.displayMetrics.density).roundToInt()
+        if (com.android.systemui.penguin.NotifSpacing.isOn()) {
+            com.android.systemui.penguin.NotifSpacing.gap(res)
+        } else if (state?.value == true) (NOTIFICATION_GAP_DP * res.displayMetrics.density).roundToInt()
         else default
 
     private const val NOTIFICATION_GAP_DP = 8
@@ -274,9 +409,116 @@ object LiquidGlass {
     /** The default header and title weight, between semibold and bold as iOS draws them. */
     const val NOTIF_DEFAULT_WEIGHT = 650
 
+    /** 0 to 100. */
+    const val LENS_FROST = "penguin_liquid_glass_lens_frost"
+
     @JvmField
     val NOTIF_KEYS =
-        arrayOf(NOTIF_BLUR, LOCK_BLUR, NOTIF_TINT, NOTIF_HEADER_SIZE, NOTIF_HEADER_WEIGHT, NOTIF_TITLE_WEIGHT)
+        arrayOf(
+            NOTIF_BLUR,
+            LOCK_BLUR,
+            NOTIF_TINT,
+            NOTIF_HEADER_SIZE,
+            NOTIF_HEADER_WEIGHT,
+            NOTIF_TITLE_WEIGHT,
+            LENS_SETTING,
+            LENS_FROST,
+            STYLE_SETTING,
+            SETTING,
+            SHADE_SETTING,
+            com.android.systemui.penguin.ShadeBlur.KEY,
+            CosFeature.ShadeLook.key,
+            CosFeature.ALL,
+        )
+
+    /** The lens frost (0 to 1), or -1 without the lens. */
+    @JvmStatic
+    fun clearGlassFrost(context: Context): Float {
+        if (!isEnabled(context)) return -1f
+        val resolver = context.contentResolver
+        if (Settings.Secure.getIntForUser(resolver, LENS_SETTING, 0, UserHandle.USER_CURRENT) == 0) {
+            return -1f
+        }
+        return Settings.Secure.getIntForUser(resolver, LENS_FROST, 0, UserHandle.USER_CURRENT)
+            .coerceIn(0, 100) / 100f
+    }
+
+    @JvmStatic fun clearGlass(context: Context): Boolean = clearGlassFrost(context) >= 0f
+
+    /**
+     * Whether cards are ColorOS's smoky glass. Read from the settings, as [cosStyle] updates
+     * later.
+     */
+    @JvmStatic
+    fun smokyCards(context: Context): Boolean =
+        isEnabled(context) &&
+            !clearGlass(context) &&
+            Settings.Secure.getIntForUser(
+                context.contentResolver,
+                STYLE_SETTING,
+                0,
+                UserHandle.USER_CURRENT,
+            ) == 1 &&
+            CosFeatures.isOn(context, CosFeature.ShadeLook)
+
+    @JvmStatic
+    fun whiteCardContent(context: Context): Boolean = clearGlass(context) || smokyCards(context)
+
+    @JvmStatic
+    fun clearGlassSurface(frost: Float): Int {
+        val surface = viewSurface()
+        val alpha = (android.graphics.Color.alpha(surface) * frost).roundToInt().coerceIn(0, 255)
+        return (surface and 0xFFFFFF) or (alpha shl 24)
+    }
+
+    private fun darkOverride(context: Context): android.content.res.Configuration? {
+        if (night(context)) return null
+        return android.content.res.Configuration().apply {
+            uiMode =
+                (context.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+
+    /** Keeps the dark theme in the app contexts made from it, which the notification builder uses. */
+    private class ClearGlassContext(
+        base: Context,
+        private val dark: android.content.res.Configuration,
+    ) : android.content.ContextWrapper(base.createConfigurationContext(dark)) {
+        override fun createApplicationContext(
+            application: android.content.pm.ApplicationInfo,
+            flags: Int,
+        ): Context = super.createApplicationContext(application, flags).createConfigurationContext(dark)
+    }
+
+    private var clearBase: java.lang.ref.WeakReference<Context>? = null
+    private var clearUiMode = 0
+    private var clearContext: Context? = null
+
+    /** [context] for notification content, in the dark theme with clear cards. */
+    @JvmStatic
+    @Synchronized
+    fun clearContentContext(context: Context): Context {
+        if (context is ClearGlassContext || !whiteCardContent(context)) return context
+        val dark = darkOverride(context) ?: return context
+        val cached = clearContext
+        if (cached != null && clearBase?.get() === context && clearUiMode == dark.uiMode) {
+            return cached
+        }
+        return ClearGlassContext(context, dark).also {
+            clearBase = java.lang.ref.WeakReference(context)
+            clearUiMode = dark.uiMode
+            clearContext = it
+        }
+    }
+
+    @JvmStatic
+    fun clearPackageContext(systemUi: Context, packageContext: Context): Context {
+        if (!whiteCardContent(systemUi)) return packageContext
+        val dark = darkOverride(systemUi) ?: return packageContext
+        return packageContext.createConfigurationContext(dark)
+    }
 
     @JvmStatic
     fun notifLook(context: Context, key: String, default: Int): Int =
@@ -308,6 +550,11 @@ object LiquidGlass {
 
     @JvmStatic
     fun headsUpSurface(): Int = LiquidGlassTune.color("headsup_surface", 0x33FFFFFF)
+
+    /** Dark enough for white text over a light app. */
+    @JvmStatic
+    fun clearHeadsUpSurface(): Int =
+        LiquidGlassTune.color("clear_headsup_surface", 0xB3121216.toInt())
 
     @JvmStatic
     fun lockscreenSurface(): Int = LiquidGlassTune.color("lockscreen_surface", 0x8C1C1C1E.toInt())
@@ -453,30 +700,44 @@ object LiquidGlass {
         val r = if (w < left + right) w - l else right.toFloat()
         val t = if (h < top + bottom) h * top / (top + bottom) else top.toFloat()
         val b = if (h < top + bottom) h - t else bottom.toFloat()
-        fun white(alpha: Float) = android.graphics.Color.argb(alpha * strength, 1f, 1f, 1f)
-        val (x0, x1) = lightX(rect.left, rect.right)
-        roundGlowPaint.shader =
-            LinearGradient(
-                x0,
-                rect.top,
-                x1,
-                rect.bottom,
-                intArrayOf(
-                    white(LiquidGlassTune.f("glow_tl", 0.1f)),
-                    white(LiquidGlassTune.f("glow_tl_mid", 0.0f)),
-                    white(LiquidGlassTune.f("glow_mid", 0.0f)),
-                    white(LiquidGlassTune.f("glow_br_mid", 0.0f)),
-                    white(LiquidGlassTune.f("glow_br", 0.06f)),
-                ),
-                floatArrayOf(0f, 0.3f, 0.5f, 0.7f, 1f),
-                Shader.TileMode.CLAMP,
-            )
+        val shaderKey = GradientKey(w.roundToInt(), h.roundToInt(), strength, LiquidGlassTune.tag)
+        val shader =
+            glowShaders.get(shaderKey)
+                ?: run {
+                    fun white(alpha: Float) =
+                        android.graphics.Color.argb(alpha * strength, 1f, 1f, 1f)
+                    val (x0, x1) = lightX(0f, shaderKey.width.toFloat())
+                    LinearGradient(
+                        x0,
+                        0f,
+                        x1,
+                        shaderKey.height.toFloat(),
+                        intArrayOf(
+                            white(LiquidGlassTune.f("glow_tl", 0.1f)),
+                            white(LiquidGlassTune.f("glow_tl_mid", 0.0f)),
+                            white(LiquidGlassTune.f("glow_mid", 0.0f)),
+                            white(LiquidGlassTune.f("glow_br_mid", 0.0f)),
+                            white(LiquidGlassTune.f("glow_br", 0.06f)),
+                        ),
+                        GLOW_STOPS,
+                        Shader.TileMode.CLAMP,
+                    ).also { glowShaders.put(shaderKey, it) }
+                }
+        glowMatrix.setTranslate(rect.left, rect.top)
+        shader.setLocalMatrix(glowMatrix)
+        roundGlowPaint.shader = shader
         val mw = mask.width
         val mh = mask.height
-        val xs = floatArrayOf(0f, l, w - r, w)
-        val ys = floatArrayOf(0f, t, h - b, h)
-        val sxs = intArrayOf(0, kotlin.math.ceil(l).toInt(), mw - kotlin.math.ceil(r).toInt(), mw)
-        val sys = intArrayOf(0, kotlin.math.ceil(t).toInt(), mh - kotlin.math.ceil(b).toInt(), mh)
+        val xs = glowXs
+        val ys = glowYs
+        val sxs = glowSxs
+        val sys = glowSys
+        xs[0] = 0f; xs[1] = l; xs[2] = w - r; xs[3] = w
+        ys[0] = 0f; ys[1] = t; ys[2] = h - b; ys[3] = h
+        sxs[0] = 0; sxs[1] = kotlin.math.ceil(l).toInt()
+        sxs[2] = mw - kotlin.math.ceil(r).toInt(); sxs[3] = mw
+        sys[0] = 0; sys[1] = kotlin.math.ceil(t).toInt()
+        sys[2] = mh - kotlin.math.ceil(b).toInt(); sys[3] = mh
         sxs[1] = minOf(sxs[1], left)
         sxs[2] = maxOf(sxs[2], mw - right)
         sys[1] = minOf(sys[1], top)
@@ -533,6 +794,23 @@ object LiquidGlass {
     }
 
     private val roundGlowCache = android.util.LruCache<RoundGlowKey, android.graphics.Bitmap>(64)
+
+    private data class GradientKey(
+        val width: Int,
+        val height: Int,
+        val strength: Float,
+        val tune: String,
+    )
+
+    private val GLOW_STOPS = floatArrayOf(0f, 0.3f, 0.5f, 0.7f, 1f)
+    private val glowShaders = android.util.LruCache<GradientKey, LinearGradient>(48)
+    private val rimShaders = android.util.LruCache<GradientKey, Shader>(48)
+    private val glowMatrix = android.graphics.Matrix()
+    private val rimMatrix = android.graphics.Matrix()
+    private val glowXs = FloatArray(4)
+    private val glowYs = FloatArray(4)
+    private val glowSxs = IntArray(4)
+    private val glowSys = IntArray(4)
     private val roundGlowPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val glowSrc = android.graphics.Rect()
     private val glowDst = RectF()
@@ -610,8 +888,16 @@ object LiquidGlass {
         rimPath.reset()
         rimPath.addRoundRect(rimRect, rimRadii, android.graphics.Path.Direction.CW)
         rimPaint.strokeWidth = width
-        rimPaint.shader =
-            rimShader(rect.left, rect.top, rect.right, rect.bottom, LiquidGlassTune.f("view_rim", 0.3f))
+        val rimStrength = LiquidGlassTune.f("view_rim", 0.3f)
+        val rimKey =
+            GradientKey(rect.width().roundToInt(), rect.height().roundToInt(), rimStrength, LiquidGlassTune.tag)
+        val rim =
+            rimShaders.get(rimKey)
+                ?: rimShader(0f, 0f, rimKey.width.toFloat(), rimKey.height.toFloat(), rimStrength)
+                    .also { rimShaders.put(rimKey, it) }
+        rimMatrix.setTranslate(rect.left, rect.top)
+        rim.setLocalMatrix(rimMatrix)
+        rimPaint.shader = rim
         drawRoundRectStroke(canvas, rimRect, rimRadii, rimPaint)
     }
 
@@ -675,9 +961,11 @@ object LiquidGlassTune {
     const val QS_FROST = "penguin_liquid_glass_qs_frost"
     const val QS_HIGHLIGHT = "penguin_liquid_glass_qs_highlight"
     const val QS_DIM = "penguin_liquid_glass_qs_dim"
-    private val QS_KEYS = listOf(QS_BLUR, QS_TINT, QS_FROST, QS_HIGHLIGHT, QS_DIM)
+    private const val LENS_ON = "penguin_liquid_glass_lens"
+    private const val LENS_FROST = "penguin_liquid_glass_lens_frost"
+    private val QS_KEYS = listOf(QS_BLUR, QS_TINT, QS_FROST, QS_HIGHLIGHT, QS_DIM, LENS_ON, LENS_FROST)
 
-    private val BLUR_NAMES = setOf("tile_blur", "tile_blur_cos", "cos_blur", "cos_panel_blur")
+    private val BLUR_NAMES = setOf("tile_blur", "tile_blur_cos", "cos_blur")
     private val HIGHLIGHT_NAMES =
         setOf(
             "rim_tl", "rim_tl_mid", "rim_mid", "rim_br_mid", "rim_br",
@@ -694,13 +982,25 @@ object LiquidGlassTune {
                 Settings.Secure.getIntForUser(
                     resolver,
                     it,
-                    if (it == QS_TINT) 0 else 100,
+                    if (it == QS_TINT || it == LENS_ON || it == LENS_FROST) 0 else 100,
                     UserHandle.USER_CURRENT,
                 )
             }
     }
 
     private fun userScale(key: String): Float = (user[key] ?: 100).coerceIn(0, 200) / 100f
+
+    /** The lens frost (0 to 1) while the Liquid lens is on, else 1: the QS glass keeps its look. */
+    private fun lensFrost(): Float =
+        if ((user[LENS_ON] ?: 0) == 0) 1f else (user[LENS_FROST] ?: 0).coerceIn(0, 100) / 100f
+
+    // A blur region is kept even when clear: the lens draws its rim on it.
+    private fun lensBlur(): Float = maxOf(lensFrost(), MIN_LENS_BLUR)
+
+    private const val MIN_LENS_BLUR = 0.03f
+
+    // Clear tiles sit on the shade's blur, where a faint fill is what sets them apart.
+    private const val MIN_LENS_SURFACE = 0.35f
 
     /** The Liquid Glass dim setting as a scale, 1 by default. */
     fun qsDimScale(): Float = userScale(QS_DIM)
@@ -732,7 +1032,9 @@ object LiquidGlassTune {
         values.getOrPut(name) { SystemProperties.get("debug.lg.$name").toFloatOrNull() ?: Float.NaN }
             .let { if (it.isNaN()) default else it } *
             when (name) {
-                in BLUR_NAMES -> userScale(QS_BLUR)
+                // The backdrop of a whole panel, which the lens leaves frosted.
+                "cos_panel_blur" -> userScale(QS_BLUR)
+                in BLUR_NAMES -> userScale(QS_BLUR) * lensBlur()
                 in HIGHLIGHT_NAMES -> userScale(QS_HIGHLIGHT)
                 else -> 1f
             }
@@ -743,7 +1045,17 @@ object LiquidGlassTune {
             SystemProperties.get("debug.lg.$name").removePrefix("0x").removePrefix("#")
                 .toLongOrNull(16)?.toInt() ?: default
         return when (name) {
-            "surface", "control" ->
+            "surface" ->
+                axTinted(
+                    tint(
+                        scaleAlpha(
+                            tuned,
+                            userScale(QS_FROST) * maxOf(lensFrost(), MIN_LENS_SURFACE),
+                        ),
+                        (user[QS_TINT] ?: 0).coerceIn(-100, 100) / 100f,
+                    )
+                )
+            "control" ->
                 axTinted(
                     tint(scaleAlpha(tuned, userScale(QS_FROST)), (user[QS_TINT] ?: 0).coerceIn(-100, 100) / 100f)
                 )
@@ -1048,6 +1360,23 @@ fun Modifier.liquidGlassPress(enabled: Boolean = true): Modifier =
             this.pointerInput(Unit) { trackGlassPress(press) { true } }.glassPressEffect(press)
         }
 
+/** Grows and lights up a panel control while pressed, until a drag past the touch slop. */
+fun Modifier.glassControlPress(shape: Shape): Modifier = composed {
+    val press = remember { GlassPress() }
+    val scope = rememberCoroutineScope()
+    this.pointerInput(Unit) { trackControlPress(press, scope) }
+        // The same few dp on every control, large or small.
+        .glassPressEffect(press) { (10.dp.toPx() / size.maxDimension).coerceAtMost(0.16f) }
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            onDrawWithContent {
+                drawContent()
+                val glow = 0.22f * press.lift.value.coerceIn(0f, 1f)
+                if (glow > 0f) drawOutline(outline, Color.White, alpha = glow)
+            }
+        }
+}
+
 class GlassPress {
     internal val lift = Animatable(0f)
     internal val lean = Animatable(Offset.Zero, Offset.VectorConverter)
@@ -1093,17 +1422,13 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackGla
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) break
                     val d = change.position - down.position
-                    val reach = 10.dp.toPx()
                     val dist = hypot(d.x, d.y)
                     // A drag scrolls or pulls the shade; let go of the press there.
                     if (dist > viewConfiguration.touchSlop) {
                         dragged = true
                         break
                     }
-                    val pull =
-                        if (dist == 0f) 0f
-                        else reach * (1f - 1f / (1f + dist / (reach * 3f))) / dist
-                    launch { lean.snapTo(Offset(d.x * pull, d.y * pull)) }
+                    launch { lean.snapTo(pressLean(d)) }
                 }
                 liftJob.cancel()
                 if (dragged) {
@@ -1127,18 +1452,65 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackGla
     }
 }
 
-private fun Modifier.glassPressEffect(press: GlassPress): Modifier = graphicsLayer {
-    val l = press.lift.value
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackControlPress(
+    press: GlassPress,
+    scope: CoroutineScope,
+) = awaitEachGesture {
+    val lift = press.lift
+    val lean = press.lean
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    scope.launch { lift.animateTo(1f, ControlPressSpring) }
+    var dragged = false
+    try {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) break
+            val d = change.position - down.position
+            if (d.getDistance() > viewConfiguration.touchSlop) {
+                dragged = true
+                break
+            }
+            scope.launch { lean.snapTo(pressLean(d)) }
+        }
+    } finally {
+        if (dragged) {
+            scope.launch { lift.animateTo(0f, DragReleaseSpring) }
+            scope.launch { lean.animateTo(Offset.Zero, spring(dampingRatio = 1f)) }
+        } else {
+            scope.launch {
+                val kick = TapKick * (1f - lift.value)
+                lift.animateTo(0f, ControlReleaseSpring, maxOf(lift.velocity, kick))
+            }
+            scope.launch { lean.animateTo(Offset.Zero, releaseSpring()) }
+        }
+    }
+}
+
+private fun Density.pressLean(d: Offset): Offset {
+    val reach = 10.dp.toPx()
+    val dist = d.getDistance()
+    return if (dist == 0f) Offset.Zero else d * (reach * (1f - 1f / (1f + dist / (reach * 3f))) / dist)
+}
+
+private fun Modifier.glassPressEffect(
+    press: GlassPress,
+    growth: GraphicsLayerScope.() -> Float = { 0.06f },
+): Modifier = graphicsLayer {
+    val l = press.lift.value * growth()
     val off = press.lean.value
     val stretchX = abs(off.x) / 10.dp.toPx() * 0.035f
     val stretchY = abs(off.y) / 10.dp.toPx() * 0.035f
-    scaleX = 1f + 0.06f * l + stretchX - stretchY * 0.5f
-    scaleY = 1f + 0.06f * l + stretchY - stretchX * 0.5f
+    scaleX = 1f + l + stretchX - stretchY * 0.5f
+    scaleY = 1f + l + stretchY - stretchX * 0.5f
     translationX = off.x
     translationY = off.y
 }
 
 private val PressSpring = spring<Float>(dampingRatio = 0.62f, stiffness = 520f)
+private val ControlPressSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 700f)
+private val ControlReleaseSpring = spring<Float>(dampingRatio = 0.38f, stiffness = 290f)
+private const val TapKick = 12f
 private val DragReleaseSpring = spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
 private fun <T> releaseSpring() = spring<T>(dampingRatio = 0.38f, stiffness = Spring.StiffnessMediumLow)
 
@@ -1165,9 +1537,12 @@ fun liquidGlassCosStyle(): Boolean {
 
 val LocalGlassBlurAllowed = compositionLocalOf<() -> Boolean> { { true } }
 
-val LocalGlassBlurAlpha = compositionLocalOf<() -> Float> { { 1f } }
+private val PANEL_MATERIALS = 5..6
 
-val LocalGlassClipBottom = compositionLocalOf<() -> Float> { { Float.POSITIVE_INFINITY } }
+/** Behind every notification card, whose depth grows with its place in the list. */
+private const val PANEL_DEPTH = Int.MAX_VALUE
+
+val LocalGlassBlurAlpha = compositionLocalOf<() -> Float> { { 1f } }
 
 /**
  * Whether the glass stops at the top of the layouts around it. Off for content a transition
@@ -1181,7 +1556,12 @@ val LocalGlassClipWindow =
     compositionLocalOf<() -> androidx.compose.ui.geometry.Rect?> { { null } }
 
 @Composable
-fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Boolean = false): Modifier {
+fun Modifier.glassBlurRegion(
+    shape: Shape,
+    material: Int = 0,
+    clipSideways: Boolean = false,
+    radiusPx: Int = 0,
+): Modifier {
     val view = LocalView.current
     val drawable = remember(view) { arrayOfNulls<BackgroundBlurDrawable>(1) }
     LiquidGlassTune.generation.value
@@ -1192,14 +1572,14 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
     val intensity = (blurUtils?.blurPercentage ?: 100) / 100f
     val panelBlur = LiquidGlassTune.f("cos_panel_blur", 62.0f) * intensity
     val glassRadius =
-        if (material >= 5) panelBlur.toInt()
+        if (radiusPx > 0) radiusPx
+        else if (material >= 5) panelBlur.toInt()
         else if (material != 0) (LiquidGlassTune.f("cos_blur", 62.0f) * intensity).toInt()
         // Over the COS shade glass, tiles at the panel's radius reuse its blur pass in
         // SurfaceFlinger instead of blurring the screen a second time.
         else if (cosShade) LiquidGlassTune.f("tile_blur_cos", panelBlur).toInt()
         else LiquidGlassTune.f("tile_blur", blurUtils?.shadeBlurRadius ?: 90.0f).toInt()
-    // The blur slider at 0 keeps a region, so the tile shows what is behind the shade clearly
-    // instead of the shade's own blur.
+    // Kept at 0 blur too, for the lens.
     val tileRadius = glassRadius.coerceAtLeast(1)
     val allowed = LocalGlassBlurAllowed.current
     // Lunaris' shade blur toggle: the shade glass falls back to solid panels.
@@ -1210,7 +1590,6 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
     if (radius <= 0) return this
     val visible = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val fade = LocalGlassBlurAlpha.current
-    val clipBottom = LocalGlassClipBottom.current
     val clipTop = LocalGlassClipTop.current
     val clipWindow = LocalGlassClipWindow.current
     val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -1224,10 +1603,12 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
         androidx.compose.runtime.snapshotFlow {
                 if (allowed()) (fade() * ShadeLaunchFade.alpha).coerceIn(0f, 1f) else 0f
             }
+            .map { alpha -> if (alpha < 0.01f) -1 else (alpha * 255).toInt() }
+            .distinctUntilChanged()
             .collect { alpha ->
                 val blur = drawable[0] ?: return@collect
-                if (alpha < 0.01f) blur.setVisible(false, false)
-                else blur.setAlpha((alpha * 255).toInt())
+                if (alpha < 0) blur.setVisible(false, false)
+                else blur.setAlpha(alpha)
             }
     }
     fun visibleBounds(): androidx.compose.ui.geometry.Rect {
@@ -1265,7 +1646,7 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                 clipped.bottom
             }
         val topLeft = coordinates.windowToLocal(Offset(left, top))
-        val bottomRight = coordinates.windowToLocal(Offset(right, minOf(bottom, clipBottom())))
+        val bottomRight = coordinates.windowToLocal(Offset(right, bottom))
         var shown =
             androidx.compose.ui.geometry.Rect(topLeft, bottomRight)
                 .intersect(androidx.compose.ui.geometry.Rect(Offset.Zero, size))
@@ -1364,8 +1745,14 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
                         }
                 blur.setVisible(true, false)
                 blur.setMaterial(material)
+                com.android.systemui.penguin.BlurDepth.set(
+                    blur,
+                    if (material in PANEL_MATERIALS) PANEL_DEPTH else 0,
+                )
                 blur.setColor(0)
-                blur.setBlurRadius(radius)
+                blur.setBlurRadius(
+                    maxOf(radius, com.android.systemui.penguin.BackdropBlur.radius())
+                )
                 blur.setCornerRadius(
                     rimRadii[0],
                     rimRadii[1],
@@ -1389,6 +1776,31 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Bool
 }
 
 private const val OVER_ART_FILL = 0.12f
+
+/**
+ * For artwork drawn in the shape's own window, which the compositor's blur cannot see. [cover] is
+ * how far it hides the wallpaper.
+ */
+fun Modifier.clearGlassOverArt(cover: () -> Float): Modifier = drawWithCache {
+    val rect = RectF(0f, 0f, size.width, size.height)
+    val radius = size.minDimension / 2f
+    val radii = FloatArray(8) { radius }
+    onDrawBehind {
+        LiquidGlassTune.generation.value
+        val alpha = cover().coerceIn(0f, 1f)
+        if (alpha < 0.01f || rect.isEmpty) return@onDrawBehind
+        drawRoundRect(
+            Color.White.copy(alpha = OVER_ART_FILL * alpha),
+            cornerRadius = CornerRadius(radius),
+        )
+        drawIntoCanvas {
+            val canvas = it.nativeCanvas
+            val save = canvas.saveLayerAlpha(rect, (alpha * 255).toInt())
+            LiquidGlass.drawRim(canvas, rect, radii, density)
+            canvas.restoreToCount(save)
+        }
+    }
+}
 
 /**
  * Fits the glass of a [size] rounded rect with [corner] radius to [shown] and writes its corner

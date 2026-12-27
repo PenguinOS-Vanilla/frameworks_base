@@ -32,6 +32,7 @@ import com.android.keyguard.BouncerPanelExpansionCalculator;
 import com.android.systemui.animation.ShadeInterpolation;
 import com.android.systemui.penguin.CardDeck;
 import com.android.systemui.penguin.LockscreenStack;
+import com.android.systemui.penguin.NotifSpacing;
 import com.android.systemui.qs.shared.style.LiquidGlass;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -137,6 +138,7 @@ public class StackScrollAlgorithm {
     private void updateResources(Context context) {
         Resources res = context.getResources();
         LiquidGlass.isEnabled(context);
+        NotifSpacing.start(context);
         mPaddingBetweenElements = LiquidGlass.notificationGap(res, res.getDimensionPixelSize(
                 R.dimen.notification_divider_height));
         mCollapsedSize = res.getDimensionPixelSize(R.dimen.notification_min_height);
@@ -815,8 +817,10 @@ public class StackScrollAlgorithm {
         state.scrollY = ambientState.getScrollY();
         // The lock screen stack expanded in place scrolls like the shade, so its cards pile up
         // at the bottom the same way.
+        // Not while the shade is closed, where the front card's edge would show.
         state.cardStack = CardDeck.getEnabled()
-                && (!ambientState.isOnKeyguard() || LockscreenStack.isExpanded())
+                && (ambientState.isOnKeyguard() ? LockscreenStack.isExpanded()
+                        : ambientState.isShadeExpanded())
                 && ambientState.getShelf() != null;
         state.stackBottom = Float.NaN;
         state.mCurrentYPosition = -state.scrollY;
@@ -1197,6 +1201,10 @@ public class StackScrollAlgorithm {
 
     @VisibleForTesting
     float getGapForLocation(float fractionToShade, boolean onKeyguard, boolean isGroupingDisabled) {
+        // Penguin: ColorOS spaces sections like any two cards.
+        if (NotifSpacing.isOn()) {
+            return 0f;
+        }
         final float nominalGapHeight =
                 isGroupingDisabled ? mGroupingDisabledSectionGapHeight : mGapHeight;
         final float nominalGapHeightOnLockscreen =

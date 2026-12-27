@@ -27,6 +27,9 @@ object LockscreenStack {
     /** Top of the folded stack itself, in window pixels: below the media player when it shows. */
     @JvmStatic @Volatile var stackTop = Float.NaN
 
+    /** Top of the first card on the lock screen, in window pixels, or NaN with no cards. */
+    var cardsTop by mutableFloatStateOf(Float.NaN)
+
     /** Left edge and width of that space, in window pixels. */
     @Volatile var stackAreaLeft = Float.NaN
     @Volatile var stackAreaWidth = Float.NaN
@@ -144,6 +147,8 @@ object LockscreenStack {
         alpha.value = if (keepHidden) 0f else 1f
         if (expanded.value) {
             expanded.value = false
+            // Set again as the folded stack is placed; without cards it never is.
+            cardsTop = Float.NaN
             collapseListeners.forEach(Runnable::run)
         }
     }

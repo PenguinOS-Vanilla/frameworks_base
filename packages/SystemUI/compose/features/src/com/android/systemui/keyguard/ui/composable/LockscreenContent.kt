@@ -79,6 +79,7 @@ import com.android.systemui.qs.shared.style.liquidGlassEnabled
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.composable.transitions.LockscreenToGoneCosFadeEnd
+import com.android.systemui.scene.ui.composable.transitions.LockscreenToOccludedClockFadeEnd
 import com.android.systemui.statusbar.phone.DozeParameters
 import kotlin.math.max
 import kotlin.math.min
@@ -224,8 +225,19 @@ class LockscreenContent(
                     ?.progress
             (toGone ?: overlaid { it == Overlays.Bouncer }).coerceIn(0f, 1f)
         }
+        // The clock flies to the launcher's clock. Over an app nothing meets it, so it fades.
+        val clockLeaves = {
+            if (cosUnlock && clockFace?.launcherUnderneath == false) {
+                1f - (toGone() / LockscreenToGoneCosFadeEnd).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+        }
         // The stack fades out while folding into the now bar and under the glass bouncer.
-        DisposableEffect(Unit) { onDispose { NowBarStack.alpha.value = 1f } }
+        DisposableEffect(Unit) {
+            NowBarStack.onLockscreenShown()
+            onDispose { NowBarStack.onLockscreenLeft() }
+        }
         DisposableEffect(Unit) { onDispose { NowBarStack.updateSink(0f) } }
         LaunchedEffect(player) {
             snapshotFlow { player?.nowBarFraction ?: 0f }.collect { NowBarStack.updateSink(it) }
@@ -239,9 +251,10 @@ class LockscreenContent(
             snapshotFlow {
                     val sunk = ((player?.nowBarFraction ?: 0f) - (NowBarStack.SINK_END - 0.05f)) / 0.05f
                     val fold = 1f - sunk.coerceIn(0f, 1f)
+                    // Unlocking, the folded cards have nowhere to show.
                     val leaving =
                         (layoutState.currentTransition as? TransitionState.Transition.ChangeScene)
-                            ?.takeIf { it.fromContent == contentKey }
+                            ?.takeIf { it.fromContent == contentKey && it.toContent != Scenes.Gone }
                             ?.progress ?: 0f
                     val away = max(shaded(), leaving.coerceIn(0f, 1f))
                     (fold + (1f - fold) * away) * (1f - overlaid { it == Overlays.Bouncer })
@@ -301,7 +314,8 @@ class LockscreenContent(
                             alpha =
                                 if (nowBarPulse != null) 0f
                                 else min(viewModel.alpha, contentAlphaAnimatable.value) *
-                                    (if (shadeFades) 1f - shadeCover() else 1f)
+                                    (if (shadeFades) 1f - shadeCover() else 1f) *
+                                    clockLeaves()
                         }
                         .thenIf(nowBarPulse != null) { Modifier.clearAndSetSemantics {} }
                         .motionTestValues {
@@ -335,26 +349,27 @@ class LockscreenContent(
         player?.ArtGestures()
         if (fluidClock) {
             val dozing by clockInteractor.isDozing.collectAsStateWithLifecycle()
-            Box(Modifier.fillMaxSize().clockGlass(dozing)) {
-                clockFace?.Overlay(
-                    alpha = {
-                        min(viewModel.alpha, contentAlphaAnimatable.value) *
-                            (1f - covered()) *
-                            (1f - LockscreenStack.clockCover) *
-                            aodContent()
-                    },
-                    unlocking = toGone,
-                )
+            val toOccluded = {
+                (layoutState.currentTransition as? TransitionState.Transition.ChangeScene)
+                    ?.takeIf { it.fromContent == contentKey && it.toContent == Scenes.Occluded }
+                    ?.progress ?: 0f
             }
-            clockFace?.Extras(
-                alpha = {
-                    min(viewModel.alpha, contentAlphaAnimatable.value) *
-                        (1f - covered()) *
-                        (1f - LockscreenStack.clockCover) *
-                        aodContent()
-                },
-                unlocking = toGone,
+            val fade = {
+                val cover = max(covered(), if (shadeFades) shadeCover() else 0f)
+                min(viewModel.alpha, contentAlphaAnimatable.value) *
+                    (1f - cover) *
+                    (1f - LockscreenStack.clockCover) *
+                    clockLeaves() *
+                    (1f - (toOccluded() / LockscreenToOccludedClockFadeEnd).coerceIn(0f, 1f)) *
+                    aodContent()
+            }
+            val flight = { if (clockFace?.launcherUnderneath == false) 0f else toGone() }
+            clockFace?.Overlay(
+                alpha = fade,
+                unlocking = flight,
+                glass = Modifier.clockGlass(dozing),
             )
+            clockFace?.Extras(alpha = fade, unlocking = flight)
         }
         LockscreenFrontScrim(lockscreenFrontScrimViewModel)
     }

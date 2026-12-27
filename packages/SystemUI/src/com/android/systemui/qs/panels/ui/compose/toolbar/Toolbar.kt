@@ -69,6 +69,7 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.penguin.LocalQsPanels
 import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsButtonViewModel
 import com.android.systemui.qs.panels.ui.compose.toolbar.Toolbar.TransitionKeys.SecurityInfoKey
 import com.android.systemui.qs.panels.ui.viewmodel.TextFeedbackContentViewModel
@@ -131,7 +132,7 @@ fun Toolbar(
         } else {
             IconButton(
                 model = viewModel.powerButtonViewModel,
-                modifier = Modifier.sysuiResTag("pm_lite"),
+                modifier = buttonPress().sysuiResTag("pm_lite"),
             )
         }
     }
@@ -149,7 +150,7 @@ private fun SharedTransitionScope.StandardToolbarLayout(
         // User switcher button
         IconButton(
             model = viewModel.userSwitcherViewModel,
-            Modifier.sysuiResTag("multi_user_switch"),
+            buttonPress().sysuiResTag("multi_user_switch"),
             iconColor = Color.Unspecified,
             useIconColorProtection = true,
         )
@@ -157,12 +158,12 @@ private fun SharedTransitionScope.StandardToolbarLayout(
         // Edit mode button
         val editModeButtonViewModel =
             rememberViewModel("Toolbar") { viewModel.editModeButtonViewModelFactory.create() }
-        EditModeButton(editModeButtonViewModel, isVisible = isFullyVisible())
+        EditModeButton(editModeButtonViewModel, buttonPress(), isVisible = isFullyVisible())
 
         // Settings button
         IconButton(
             model = viewModel.settingsButtonViewModel,
-            modifier = Modifier.sysuiResTag("settings_button_container"),
+            modifier = buttonPress().sysuiResTag("settings_button_container"),
         )
 
         // Security info button
@@ -182,6 +183,12 @@ private fun SharedTransitionScope.StandardToolbarLayout(
             modifier = Modifier.weight(1f).align(Alignment.CenterVertically),
         )
     }
+}
+
+@Composable
+private fun buttonPress(): Modifier {
+    val host = LocalQsPanels.current ?: return Modifier
+    return host.panels.buttonPress(host.container)(CircleShape)
 }
 
 /** A button with an icon. */

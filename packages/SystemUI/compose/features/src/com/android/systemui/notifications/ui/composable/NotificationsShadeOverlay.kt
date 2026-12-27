@@ -60,6 +60,7 @@ import com.android.compose.lifecycle.DisposableEffectWithLifecycle
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
 import com.android.compose.modifiers.thenIf
 import com.android.internal.jank.InteractionJankMonitor
+import com.android.systemui.penguin.SwitchRowOffsets
 import com.android.systemui.penguin.isPullingOverlay
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.lifecycle.rememberViewModel
@@ -76,7 +77,6 @@ import com.android.systemui.penguin.LockscreenPlayer
 import com.android.systemui.penguin.rememberCardDeckPanelBottom
 import com.android.systemui.penguin.rememberCosFeature
 import com.android.systemui.penguin.rememberShadeMedia
-import com.android.systemui.penguin.slideSwitchAlpha
 import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
 import com.android.systemui.res.R
 import com.android.systemui.scene.session.ui.composable.SaveableSession
@@ -247,7 +247,7 @@ constructor(
                 val switchMotion = LocalCosSwitchMotion.current
                 if (switchMotion != null) {
                     LaunchedEffect(switchMotion, stackScrollView) {
-                        snapshotFlow { if (switchMotion.active) switchMotion.offset else 0f }
+                        snapshotFlow { switchMotion.position }
                             .collect { stackScrollView.moveWithCosSwitch(it) }
                     }
                     DisposableEffect(stackScrollView) {
@@ -266,11 +266,8 @@ constructor(
                                 1f
                             } else {
                                 val leaving = transition.fromContent == Overlays.NotificationsShade
-                                if (tabletSwitch) {
-                                    panelSwitchAlpha(leaving, transition.progress)
-                                } else {
-                                    slideSwitchAlpha(leaving, transition.progress)
-                                }
+                                if (tabletSwitch) panelSwitchAlpha(leaving, transition.progress)
+                                else 1f
                             }
                         }
                         .collect { stackScrollView.fadeWithCosSwitch(it) }
@@ -278,28 +275,18 @@ constructor(
                 DisposableEffect(stackScrollView) {
                     onDispose { stackScrollView.fadeWithCosSwitch(1f) }
                 }
-                // Lunaris bows every card by its depth while the panels slide past each other.
-                LaunchedEffect(layoutState, stackScrollView, tabletSwitch) {
-                    snapshotFlow {
-                            val transition =
-                                layoutState.currentTransition
-                                    as? TransitionState.Transition.ReplaceOverlay
-                            if (tabletSwitch || transition?.key != CosShadeSwitch) {
-                                -1f to false
-                            } else {
-                                val fromNotifications =
-                                    transition.fromContent == Overlays.NotificationsShade
-                                val progress = transition.progress.coerceIn(0f, 1f)
-                                (if (fromNotifications) progress else 1f - progress) to
-                                    !fromNotifications
+                if (switchMotion != null) {
+                    LaunchedEffect(switchMotion, stackScrollView) {
+                        snapshotFlow { if (switchMotion.moving) switchMotion.frame else -1L }
+                            .collect { frame ->
+                                stackScrollView.trailCosSwitch(
+                                    if (frame < 0L) null else switchMotion.rows
+                                )
                             }
-                        }
-                        .collect { (progress, fromQs) ->
-                            stackScrollView.bowWithCosSwitch(progress, fromQs)
-                        }
-                }
-                DisposableEffect(stackScrollView) {
-                    onDispose { stackScrollView.bowWithCosSwitch(-1f, false) }
+                    }
+                    DisposableEffect(stackScrollView) {
+                        onDispose { stackScrollView.trailCosSwitch(null) }
+                    }
                 }
                 val sideways = isLandscapeSplitShade()
                 // Penguin: the cards that do not fit pile up above the bottom, as on ColorOS.
@@ -331,11 +318,8 @@ constructor(
                                                 val leaving =
                                                     transition.fromContent ==
                                                         Overlays.NotificationsShade
-                                                if (tabletSwitch) {
-                                                    panelSwitchAlpha(leaving, transition.progress)
-                                                } else {
-                                                    slideSwitchAlpha(leaving, transition.progress)
-                                                }
+                                                if (tabletSwitch) panelSwitchAlpha(leaving, transition.progress)
+                                                else 1f
                                             }
                                             transition.toContent == Overlays.NotificationsShade ->
                                                 transition.progress / MEDIA_GLASS_FADE
@@ -442,9 +426,9 @@ private fun NotificationScrollView.fadeWithCosSwitch(alpha: Float) {
     (asView() as? NotificationStackScrollLayout)?.setCosSwitchAlpha(alpha)
 }
 
-private fun NotificationScrollView.bowWithCosSwitch(progress: Float, fromQs: Boolean) {
+private fun NotificationScrollView.trailCosSwitch(rows: SwitchRowOffsets?) {
     val view = asView()
-    (view as? NotificationStackScrollLayout)?.setCosSwitchArc(progress, fromQs, view.width)
+    (view as? NotificationStackScrollLayout)?.setCosSwitchRows(rows, view.width)
 }
 
 private fun NotificationScrollView.revealWithShade(reveal: Float) {

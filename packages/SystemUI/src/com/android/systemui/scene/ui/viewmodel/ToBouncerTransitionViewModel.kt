@@ -22,7 +22,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlin.time.Duration.Companion.milliseconds
 
-private const val BOUNCER_CONTENTS_PASSIVE_AUTH_DELAY = 500
+private const val BOUNCER_CONTENTS_PASSIVE_AUTH_DELAY = 100
 
 @Stable
 class ToBouncerTransitionViewModel

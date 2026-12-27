@@ -359,7 +359,20 @@ constructor(
             shadeModeInteractor.shadeMode
                 .flatMapLatest { shadeMode ->
                     when (shadeMode) {
-                        ShadeMode.Dual -> shadeInteractor.qsExpansion
+                        ShadeMode.Dual ->
+                            combine(
+                                shadeInteractor.qsExpansion,
+                                sceneInteractor.transitionStateFlow,
+                            ) { qsExpansion, state ->
+                                if (
+                                    state.isCosShadeSwitch() &&
+                                        qsExpansion < SWITCHED_AWAY_FRACTION
+                                ) {
+                                    0f
+                                } else {
+                                    qsExpansion
+                                }
+                            }
                         else -> flowOf(0f)
                     }
                 }
@@ -443,9 +456,14 @@ constructor(
                 when (shadeMode) {
                     is ShadeMode.Dual ->
                         // Don't clip notifications while we are opening the DualShade panel to
-                        // enable the shared element transition.
-                        sceneInteractor.transitionStateFlow.map { transition ->
-                            !transition.isTransitioning(to = Overlays.NotificationsShade)
+                        // enable the shared element transition. The panel settles for a while after
+                        // it looks open, so a scroll in the meantime has to clip.
+                        combine(
+                            sceneInteractor.transitionStateFlow,
+                            stackAppearanceInteractor.shadeScrollState,
+                        ) { transition, scroll ->
+                            !scroll.isScrolledToTop ||
+                                !transition.isTransitioning(to = Overlays.NotificationsShade)
                         }
 
                     is ShadeMode.Split -> flowOf(true)
@@ -521,6 +539,26 @@ constructor(
     /** Alpha requested by the StackPlaceholder STL element. */
     val stackPlaceholderAlpha: ObservableState<Float> = placeholderStateStorage.stackAlpha
 
+    /** The scene is already Gone while the bouncer leaves, and the stack would flash at the top. */
+    private val hiddenByBouncer: Flow<Boolean> =
+        combine(
+                sceneInteractor.transitionStateFlow,
+                sceneInteractor.currentOverlays,
+                headsUpNotificationInteractor.hasPinnedRows,
+            ) { state, overlays, hasPinnedHun ->
+                val bouncer =
+                    when (state) {
+                        is Idle -> Overlays.Bouncer in state.currentOverlays
+                        is OverlayTransition ->
+                            state.currentScene == Scenes.Gone &&
+                                state.isTransitioning(from = Overlays.Bouncer)
+                        is ChangeScene -> false
+                    }
+                bouncer && !hasPinnedHun && Overlays.NotificationsShade !in overlays
+            }
+            .distinctUntilChanged()
+            .dumpWhileCollecting("hiddenByBouncer")
+
     /**
      * Max alpha to apply directly to the view based on the compose placeholder.
      *
@@ -532,8 +570,9 @@ constructor(
             NowBarStack.alpha,
             LockscreenStack.alpha,
             NowBarStack.ambientPulse,
-        ) { mirror, nowBar, stack, pulse ->
-            if (pulse != null) 0f else mirror * nowBar * stack
+            hiddenByBouncer,
+        ) { mirror, nowBar, stack, pulse, hidden ->
+            if (pulse != null || hidden) 0f else mirror * nowBar * stack
         }
 
     /** Scroll state of the notification shade. */
@@ -621,3 +660,5 @@ constructor(
         fun create(): NotificationScrollViewModel
     }
 }
+
+private const val SWITCHED_AWAY_FRACTION = 0.99f

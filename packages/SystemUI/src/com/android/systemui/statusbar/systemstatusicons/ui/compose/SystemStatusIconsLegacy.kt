@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import com.android.systemui.penguin.RelayoutFrame
 import com.android.systemui.statusbar.phone.StatusIconContainer
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.phone.ui.TintedIconManager
@@ -158,10 +159,10 @@ private fun SystemStatusIconsLegacyAndroidView(
     AndroidView(
         factory = {
             statusBarIconController.addIconGroup(iconManager)
-            iconContainer
+            RelayoutFrame(iconContainer)
         },
         onRelease = { statusBarIconController.removeIconGroup(iconManager) },
-        update = update,
+        update = { update(it.view) },
         modifier = modifier,
     )
 }

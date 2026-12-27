@@ -44,6 +44,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.widget.NotificationExpandButton;
 import com.android.systemui.Flags;
 import com.android.systemui.res.R;
+import com.android.systemui.qs.shared.style.LiquidGlass;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.CrossFadeHelper;
 import com.android.systemui.statusbar.NotificationGroupingUtil;
@@ -572,12 +573,14 @@ public class NotificationChildrenContainer extends ViewGroup
         }
         if (mIsMinimized) {
             if (builder == null) {
-                builder = Notification.Builder.recoverBuilder(getContext(),
+                builder = Notification.Builder.recoverBuilder(
+                        LiquidGlass.clearContentContext(getContext()),
                         notification.getNotification());
             }
             header = builder.makeLowPriorityContentView(true /* useRegularSubtext */);
             if (mMinimizedGroupHeader == null) {
-                mMinimizedGroupHeader = (NotificationHeaderView) header.apply(getContext(),
+                mMinimizedGroupHeader = (NotificationHeaderView) header.apply(
+                        LiquidGlass.clearContentContext(getContext()),
                         this);
                 mMinimizedGroupHeader.findViewById(com.android.internal.R.id.expand_button)
                         .setVisibility(VISIBLE);
@@ -591,7 +594,8 @@ public class NotificationChildrenContainer extends ViewGroup
                 addView(mMinimizedGroupHeader, 0);
                 invalidate();
             } else {
-                header.reapply(getContext(), mMinimizedGroupHeader);
+                // Inflate with the clear-glass theme too, or the layout keeps light-card colours.
+                header.reapply(LiquidGlass.clearContentContext(getContext()), mMinimizedGroupHeader);
             }
             mMinimizedGroupHeaderWrapper.onContentUpdated(mContainingNotification);
             resetHeaderVisibilityIfNeeded(mMinimizedGroupHeader, calculateDesiredHeader());
@@ -1856,6 +1860,12 @@ public class NotificationChildrenContainer extends ViewGroup
         }
     }
 
+    public void setGlassAppearAlpha(float alpha) {
+        for (ExpandableNotificationRow child : mAttachedChildren) {
+            child.setGlassAppearAlpha(alpha);
+        }
+    }
+
     /** Propagates the blur region fade to the group's child rows. */
     public void setBlurRegionFade(float fade) {
         for (ExpandableNotificationRow child : mAttachedChildren) {
@@ -1873,6 +1883,12 @@ public class NotificationChildrenContainer extends ViewGroup
             }
             final float y = offset + child.getTop() + child.getTranslationY();
             child.setBlurClip(Math.round(top - y), Math.round(bottom - y));
+        }
+    }
+
+    public void setBlurDepth(int depth) {
+        for (ExpandableNotificationRow child : mAttachedChildren) {
+            child.setBlurDepth(depth);
         }
     }
 

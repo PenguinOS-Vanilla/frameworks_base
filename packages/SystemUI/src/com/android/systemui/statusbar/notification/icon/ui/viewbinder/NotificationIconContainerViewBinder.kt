@@ -30,6 +30,7 @@ import com.android.internal.statusbar.StatusBarIcon
 import com.android.internal.util.ContrastColorUtil
 import com.android.systemui.common.ui.ConfigurationState
 import com.android.systemui.lifecycle.repeatWhenAttached
+import com.android.systemui.penguin.NotifSpacing
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.StatusBarIconView
 import com.android.systemui.statusbar.notification.collection.NotifPipeline
@@ -46,8 +47,10 @@ import com.android.systemui.util.kotlin.mapValuesNotNullTo
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
@@ -65,6 +68,16 @@ object NotificationIconContainerViewBinder {
     ): Unit = coroutineScope {
         val logTag = "statusbar[$displayId]"
         view.setLogTag(logTag)
+        NotifSpacing.start(view.context)
+        launch {
+            combine(
+                    configuration.getDimensionPixelSize(R.dimen.status_bar_cos_icon_overlap),
+                    cosSpacing(),
+                ) { overlap, on ->
+                    if (on) overlap else 0
+                }
+                .collect { view.setIconOverlap(it) }
+        }
         launch {
             val contrastColorUtil = ContrastColorUtil.getInstance(view.context)
             val iconColors: StateFlow<NotificationIconColors> =
@@ -135,6 +148,13 @@ object NotificationIconContainerViewBinder {
             }
         }
         launch { viewModel.areContainerChangesAnimated.bindAnimationsEnabled(view) }
+    }
+
+    private fun cosSpacing(): Flow<Boolean> = callbackFlow {
+        val listener = Runnable { trySend(NotifSpacing.isOn()) }
+        NotifSpacing.addListener(listener)
+        listener.run()
+        awaitClose { NotifSpacing.removeListener(listener) }
     }
 
     /** Binds to [NotificationIconContainer.setAnimationsEnabled] */

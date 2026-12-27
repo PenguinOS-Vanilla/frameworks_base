@@ -6,6 +6,9 @@
 package com.android.systemui.penguin
 
 import android.graphics.drawable.Icon
+import android.os.Handler
+import android.os.Looper
+import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +16,20 @@ import kotlinx.coroutines.flow.asStateFlow
 /** The lock screen stack's alpha while folding into the now bar. */
 object NowBarStack {
     val alpha = MutableStateFlow(1f)
+
+    /** The stack takes this long to move its cards off the screen after the lock screen goes. */
+    private const val STACK_LEAVE_MS = 450L
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val showStack = Runnable { alpha.value = 1f }
+
+    fun onLockscreenShown() = main.removeCallbacks(showStack)
+
+    /** Cards folded away stay hidden until the stack has moved them off the screen. */
+    fun onLockscreenLeft() {
+        tuck(emptySet())
+        main.removeCallbacks(showStack)
+        if (alpha.value > 0.5f) alpha.value = 1f else main.postDelayed(showStack, STACK_LEAVE_MS)
+    }
 
     data class AmbientPulse(
         val id: Long,
@@ -34,6 +51,45 @@ object NowBarStack {
         private set
 
     private val pillListeners = CopyOnWriteArrayList<Runnable>()
+
+    val cardLimitChanges = MutableStateFlow(0)
+
+    /** Unlike [foldsPill] this is kept while the lock screen is away. */
+    @Volatile
+    var holdsRest = false
+        set(value) {
+            if (field == value) return
+            field = value
+            cardLimitChanges.value++
+        }
+
+    @Volatile private var tucked: Set<String> = emptySet()
+
+    val holdsAll = MutableStateFlow(false)
+
+    /** Whether swiped-down cards are still drawn in the bar while the stack lays out without them. */
+    @JvmStatic @Volatile var tuckSettling = false
+
+    /** Changes when the notification is posted anew. */
+    @JvmStatic
+    fun tuckId(row: ExpandableNotificationRow): String =
+        "${row.key}|${row.entryAdapter?.sbn?.notification?.`when` ?: 0L}"
+
+    @JvmStatic
+    fun tuck(ids: Set<String>) {
+        if (tucked == ids) return
+        tucked = ids
+        if (ids.isEmpty()) holdsAll.value = false
+        cardLimitChanges.value++
+    }
+
+    fun cardLimit(rows: Sequence<ExpandableNotificationRow>): Int {
+        val ids = tucked
+        val first =
+            if (!holdsRest || ids.isEmpty()) -1 else rows.indexOfFirst { tuckId(it) in ids }
+        holdsAll.value = first == 0
+        return if (first < 0) Int.MAX_VALUE else first
+    }
 
     /**
      * Keys of the notifications the folded lock screen stack keeps in its pill, kept while the

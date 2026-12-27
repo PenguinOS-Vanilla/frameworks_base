@@ -3,6 +3,7 @@ package com.android.systemui.statusbar.notification
 import android.util.FloatProperty
 import android.view.View
 import androidx.annotation.FloatRange
+import com.android.systemui.penguin.NotifSpacing
 import com.android.systemui.qs.shared.style.LiquidGlass
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
@@ -344,7 +345,9 @@ constructor(internal val targetView: View, private val roundable: Roundable, max
 
     private val fullyRounded: Boolean
         get() =
-            targetView is ExpandableNotificationRow && LiquidGlass.isEnabled(targetView.context)
+            targetView is ExpandableNotificationRow &&
+                (LiquidGlass.isEnabled(targetView.context) ||
+                    NotifSpacing.isOn() && !targetView.isChildInGroup)
 
     private val effectiveTop: Float
         get() = if (fullyRounded) 1f else topRoundness

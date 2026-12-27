@@ -73,6 +73,7 @@ import com.android.systemui.media.controls.ui.controller.KeyguardMediaController
 import com.android.systemui.penguin.CosFeature;
 import com.android.systemui.penguin.CosFeatures;
 import com.android.systemui.penguin.LockscreenStack;
+import com.android.systemui.penguin.NotifSpacing;
 import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
@@ -235,6 +236,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                 }
             };
 
+    private final Runnable mSpacingListener = () -> mView.reloadNotificationSpacing();
+
     @VisibleForTesting
     final View.OnAttachStateChangeListener mOnAttachStateChangeListener =
             new View.OnAttachStateChangeListener() {
@@ -243,6 +246,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                     mColorUpdateLogger.logTriggerEvent("NSSLC.onViewAttachedToWindow()");
                     mConfigurationController.addCallback(mConfigurationListener);
                     for (String key : new String[] {"penguin_liquid_glass",
+                            "penguin_liquid_glass_style",
                             com.android.systemui.qs.shared.style.LiquidGlass.SHADE_SETTING,
                             CosFeature.ALL, CosFeature.ShadeLook.getKey()}) {
                         mView.getContext().getContentResolver().registerContentObserver(
@@ -250,6 +254,11 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                                 UserHandle.USER_ALL);
                     }
                     mView.updateDecorViews();
+                    NotifSpacing.start(mView.getContext());
+                    NotifSpacing.addListener(mSpacingListener);
+                    if (NotifSpacing.isOn()) {
+                        mView.reloadNotificationSpacing();
+                    }
                     final int newBarState = mStatusBarStateController.getState();
                     if (newBarState != mBarState) {
                         mStateListener.onStateChanged(newBarState);
@@ -265,6 +274,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                     mConfigurationController.removeCallback(mConfigurationListener);
                     mView.getContext().getContentResolver()
                             .unregisterContentObserver(mGlassObserver);
+                    NotifSpacing.removeListener(mSpacingListener);
                     mStatusBarStateController.removeCallback(mStateListener);
                 }
             };

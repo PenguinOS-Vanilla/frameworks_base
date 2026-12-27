@@ -17,15 +17,18 @@
 package com.android.systemui.shade.ui.composable
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.android.compose.animation.scene.ContentScope
+import com.android.systemui.penguin.CosFeature
+import com.android.systemui.penguin.rememberCosFeature
+import com.android.systemui.qs.shared.style.liquidGlassEnabled
 import com.android.systemui.shade.ui.ShadeColors
 
 /** Scrim for QS/Shade, this will fill the max size, so it should be inside a Box like layout. */
@@ -43,10 +46,14 @@ fun ContentScope.ShadePanelScrim(isTransparencyEnabled: Boolean, modifier: Modif
 }
 
 @Composable
-@ReadOnlyComposable
 private fun scrimColor(isTransparencyEnabled: Boolean): Color {
     // Read configuration to invalidate on changes
     LocalConfiguration.current
+    if (isTransparencyEnabled && liquidGlassEnabled()) {
+        // The COS glass dims the screen itself.
+        if (rememberCosFeature(CosFeature.ShadeLook)) return Color.Transparent
+        if (!isSystemInDarkTheme()) return OverlayShade.Colors.ScrimBackground
+    }
     return Color(
         ShadeColors.shadePanel(
             context = LocalContext.current,

@@ -155,6 +155,10 @@ public class NotificationShelf extends ActivatableNotificationView {
         mRoundnessManager = roundnessManager;
     }
 
+    public void reloadSpacing() {
+        updateResources();
+    }
+
     private void updateResources() {
         Resources res = getResources();
         mStatusBarHeight = SystemBarUtils.getStatusBarHeight(mContext);

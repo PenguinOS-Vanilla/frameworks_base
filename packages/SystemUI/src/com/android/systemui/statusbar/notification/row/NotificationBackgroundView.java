@@ -46,6 +46,7 @@ import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.penguin.LockscreenStack;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.penguin.BackdropBlur;
 import com.android.systemui.penguin.CosFeature;
 import com.android.systemui.penguin.CosFeatures;
 import com.android.systemui.qs.shared.style.LiquidGlass;
@@ -93,6 +94,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private boolean mBlurRegionSuppressed;
     private float mBlurRegionFade = 1f;
     private float mBlurViewAlpha = 1f;
+    private float mGlassAppearAlpha = 1f;
     // The part of the card inside the stack's clip. A window blur region ignores the clips of the
     // views around it, so without this the frost shows past the stack's edges as it scrolls.
     private int mBlurClipTop = Integer.MIN_VALUE;
@@ -101,6 +103,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private boolean mBlurCutBottom;
     /** Re-tints the card when the media artwork or the ambient display hides its window blur. */
     private final Runnable mArtListener = () -> {
+        // The ambient display drops the window blur, so the radius follows the doze state.
+        updateCosMaterial();
         // A background not set up yet takes the art state when it is.
         if (mBackground != null) setTint(mTintColor != 0 ? mTintColor : mNormalColor);
     };
@@ -170,8 +174,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 canvas.clipPath(calculateDismissButtonCutoutPath(backgroundBounds));
             }
             if (mBackgroundBlurDrawable != null) {
-                mBackgroundBlurDrawable.setBounds(backgroundBounds);
-                drawBlur(canvas);
+                drawBlur(canvas, backgroundBounds);
             } else if (mBackground != null) {
                 mBackground.setBounds(backgroundBounds);
                 mBackground.draw(canvas);
@@ -268,27 +271,26 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 left = (int) ((width - actualWidth) / 2.0f);
                 right = (int) (left + actualWidth);
             }
-            drawable.setBounds(left, top, right, bottom);
+            mDrawBounds.set(left, top, right, bottom);
             if (drawable == mBackgroundBlurDrawable) {
-                drawBlur(canvas);
+                drawBlur(canvas, mDrawBounds);
             } else {
+                drawable.setBounds(mDrawBounds);
                 drawable.draw(canvas);
             }
-            drawGlassRim(canvas, new Rect(left, top, right, bottom));
+            drawGlassRim(canvas, mDrawBounds);
         }
     }
 
     /** Draws the blur drawable, its region cut to {@link #setBlurClip}. */
-    private void drawBlur(Canvas canvas) {
-        // getBounds() is the drawable's own rect, which setBounds() overwrites: keep the full edges.
-        final Rect bounds = mBackgroundBlurDrawable.getBounds();
+    private void drawBlur(Canvas canvas, Rect bounds) {
+        // Set once: flipping bounds every frame re-sends the blur region.
         final int fullTop = bounds.top;
         final int fullBottom = bounds.bottom;
         final int top = Math.max(fullTop, mBlurClipTop);
         final int bottom = Math.max(top, Math.min(fullBottom, mBlurClipBottom));
-        if (top != fullTop || bottom != fullBottom) {
-            mBackgroundBlurDrawable.setBounds(bounds.left, top, bounds.right, bottom);
-        }
+        // Also for unchanged bounds: it rebuilds an outline that was dropped while hidden.
+        mBackgroundBlurDrawable.setBounds(bounds.left, top, bounds.right, bottom);
         final boolean cutTop = top > fullTop;
         final boolean cutBottom = bottom < fullBottom;
         if (cutTop != mBlurCutTop || cutBottom != mBlurCutBottom) {
@@ -311,6 +313,16 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
     }
 
+    private int mBlurDepth;
+
+    /** How far behind the other cards this one is: the glass of the cards in front covers it. */
+    public void setBlurDepth(int depth) {
+        mBlurDepth = depth;
+        if (mBackgroundBlurDrawable != null) {
+            com.android.systemui.penguin.BlurDepth.set(mBackgroundBlurDrawable, depth);
+        }
+    }
+
     private void updateBlurRadii() {
         if (mBackgroundBlurDrawable == null || mDontModifyCorners) {
             return;
@@ -322,6 +334,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     private final RectF mGlassBounds = new RectF();
+    private final Rect mDrawBounds = new Rect();
 
     private void drawGlassRim(Canvas canvas, Rect bounds) {
         if (bounds == null || !LiquidGlass.isEnabled(getContext())
@@ -329,8 +342,12 @@ public class NotificationBackgroundView extends View implements Dumpable,
             return;
         }
         mGlassBounds.set(bounds);
+        final int save = mGlassAppearAlpha < 1f
+                ? canvas.saveLayerAlpha(mGlassBounds, Math.round(255 * mGlassAppearAlpha))
+                : canvas.save();
         LiquidGlass.drawRim(canvas, mGlassBounds, mCornerRadii,
                 getResources().getDisplayMetrics().density);
+        canvas.restoreToCount(save);
     }
 
     @Override
@@ -483,8 +500,14 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     private int surfaceFor(int tintColor) {
         if (tintColor != mNormalColor || !LiquidGlass.isEnabled(getContext())) return tintColor;
+        // A heads-up over an app gets a dark frost so its white text stays readable.
+        final float clearFrost = LiquidGlass.clearGlassFrost(getContext());
+        if (clearFrost >= 0f) {
+            return mHeadsUpGlass ? LiquidGlass.clearHeadsUpSurface()
+                    : LiquidGlass.clearGlassSurface(clearFrost);
+        }
         // Light theme text needs a light frost behind it.
-        if (isLightTheme() && !(mHeadsUpGlass && isCosShade())) {
+        if (isLightTheme() && !mSmokyCard && !(mHeadsUpGlass && isCosShade())) {
             return LiquidGlassTune.axTinted(COS_LIGHT_CARD_FROST);
         }
         if (mHeadsUpGlass) return LiquidGlass.headsUpSurface();
@@ -508,6 +531,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        BackdropBlur.addListener(mBackdropListener);
+        applyGlassRadius();
         LockscreenStack.addArtListener(mArtListener);
     }
 
@@ -515,6 +540,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     protected void onDetachedFromWindow() {
         LockscreenStack.removeArtListener(mArtListener);
         super.onDetachedFromWindow();
+        BackdropBlur.removeListener(mBackdropListener);
     }
 
     private boolean glassOnBlur() {
@@ -524,6 +550,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private boolean mHeadsUpGlass;
 
     private int mCosMaterial;
+    private boolean mSmokyCard;
 
     public void setHeadsUpGlass(boolean headsUp) {
         if (mHeadsUpGlass == headsUp) return;
@@ -534,11 +561,13 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     private void updateCosMaterial() {
         mCosMaterial = 0;
+        mSmokyCard = LiquidGlass.smokyCards(getContext());
         if (mBackgroundBlurDrawable == null) return;
-        if (CosFeatures.isOn(getContext(), CosFeature.ShadeLook)) {
+        final float clearFrost = LiquidGlass.clearGlassFrost(getContext());
+        if (clearFrost < 0f && CosFeatures.isOn(getContext(), CosFeature.ShadeLook)) {
             final boolean dark = (getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            mCosMaterial = mHeadsUpGlass ? (dark ? 9 : 10) : (dark ? 7 : 8);
+            mCosMaterial = mHeadsUpGlass ? (dark || mSmokyCard ? 9 : 10) : (dark ? 7 : 8);
         }
         mBackgroundBlurDrawable.setMaterial(mCosMaterial);
         final float density = getResources().getDisplayMetrics().density;
@@ -550,11 +579,30 @@ public class NotificationBackgroundView extends View implements Dumpable,
                                 R.dimen.notification_background_blur_radius);
         // Liquid Glass lets the user scale the card blur.
         // At 0 the card keeps its region and shows what is behind it clearly.
-        mBackgroundBlurDrawable.setBlurRadius(LiquidGlass.isEnabled(getContext())
-                ? Math.max(1, Math.round(radius * LiquidGlass.notifLook(getContext(),
+        final float clearBlur = clearFrost >= 0f && !mHeadsUpGlass ? clearFrost : 1f;
+        // On the ambient display a blur region would show the wallpaper behind the black.
+        if (LockscreenStack.getDozing()) {
+            mGlassRadius = 0;
+            applyGlassRadius();
+            return;
+        }
+        mGlassRadius = LiquidGlass.isEnabled(getContext())
+                ? Math.max(1, Math.round(radius * clearBlur * LiquidGlass.notifLook(getContext(),
                         mLockscreenGlass ? LiquidGlass.LOCK_BLUR : LiquidGlass.NOTIF_BLUR,
                         100) / 100f))
-                : radius);
+                : radius;
+        applyGlassRadius();
+    }
+
+    private int mGlassRadius;
+    private final Runnable mBackdropListener = this::applyGlassRadius;
+
+    private void applyGlassRadius() {
+        if (mBackgroundBlurDrawable == null) return;
+        mBackgroundBlurDrawable.setBlurRadius(
+                mGlassRadius > 0 && LiquidGlass.isEnabled(getContext())
+                        ? Math.max(mGlassRadius, BackdropBlur.radius())
+                        : mGlassRadius);
     }
 
     private boolean mLockscreenGlass;
@@ -595,18 +643,22 @@ public class NotificationBackgroundView extends View implements Dumpable,
         final boolean cos = mCosMaterial != 0 && mBackgroundBlurDrawable != null
                 && tintColor == mNormalColor;
         // A light frost keeps light theme text readable on the dark shade glass and on AOD.
+        final boolean lightFrost = mCosMaterial == COS_LIGHT_CARD_MATERIAL && !mSmokyCard;
         final boolean frostHere = artCoversBlur() || (cos
-                && mCosMaterial == COS_LIGHT_CARD_MATERIAL && LockscreenStack.getDozing());
+                && lightFrost && LockscreenStack.getDozing());
         int surface = frostHere
                 ? surfaceFor(tintColor)
                 : cos
-                        ? (mCosMaterial == COS_LIGHT_CARD_MATERIAL ? COS_LIGHT_CARD_FROST
-                                : Color.TRANSPARENT)
+                        ? (lightFrost ? COS_LIGHT_CARD_FROST : Color.TRANSPARENT)
                         : glassOnBlur() && tintColor == mNormalColor
                                 ? Color.TRANSPARENT : surfaceFor(tintColor);
         if (LiquidGlass.isEnabled(getContext()) && tintColor == mNormalColor) {
             surface = LiquidGlass.tintNotification(getContext(), surface);
         }
+        // Clear glass has white text in both themes; on the ambient display it sits on black.
+        final boolean ambientClear = mBackgroundBlurDrawable != null && tintColor == mNormalColor
+                && LockscreenStack.getDozing() && LiquidGlass.clearGlass(getContext());
+        if (ambientClear) surface = Color.BLACK;
         if (notificationRowTransparency()) {
             ((GradientDrawable) baseLayer.mutate()).setColor(surface);
         } else {
@@ -616,8 +668,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
         if (mBackgroundBlurDrawable != null) {
             // Only the blur drawable is drawn while it exists; it carries the frost itself.
             final int blurColor = cos && !frostHere ? surface : surfaceFor(tintColor);
-            mBackgroundBlurDrawable.setColor(
-                    LiquidGlass.isEnabled(getContext()) && tintColor == mNormalColor
+            mBackgroundBlurDrawable.setColor(ambientClear ? Color.BLACK
+                    : LiquidGlass.isEnabled(getContext()) && tintColor == mNormalColor
                             && blurColor != surface
                             ? LiquidGlass.tintNotification(getContext(), blurColor)
                             : blurColor);
@@ -767,9 +819,22 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
     }
 
+    /** The blur region ignores the clip that shrinks a card as it appears or disappears. */
+    public void setGlassAppearAlpha(float alpha) {
+        if (mGlassAppearAlpha == alpha) {
+            return;
+        }
+        mGlassAppearAlpha = alpha;
+        if (mBackgroundBlurDrawable != null) {
+            mBackgroundBlurDrawable.setAlpha(blurRegionAlpha());
+        }
+        invalidate();
+    }
+
     private int blurRegionAlpha() {
         return mBlurRegionSuppressed
-                ? 0 : Math.round(mDrawableAlpha * mBlurRegionFade * mBlurViewAlpha);
+                ? 0 : Math.round(mDrawableAlpha * mBlurRegionFade * mBlurViewAlpha
+                        * mGlassAppearAlpha);
     }
 
     /**

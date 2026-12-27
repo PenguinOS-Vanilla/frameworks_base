@@ -29,6 +29,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,13 +69,16 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,6 +106,7 @@ import com.android.systemui.notifications.ui.composable.onPullDown
 import com.android.systemui.penguin.LockscreenPlayer
 import com.android.systemui.penguin.LockscreenStack
 import com.android.systemui.penguin.NowBarStack
+import com.android.systemui.penguin.fitClockAbove
 import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscreenElement.ElementSource
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElement
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.Clock
@@ -375,13 +380,18 @@ constructor(
         override fun LockscreenScope<ContentScope>.Layout(modifier: Modifier) {
             val clockHidden = rememberClockHiddenState()
             val customStyle = rememberCustomClockStyle()
+            val holdsAll by NowBarStack.holdsAll.collectAsStateWithLifecycle()
+            val listOpen by LockscreenStack.expanded.collectAsStateWithLifecycle()
+            val allInNowBar = holdsAll && !listOpen
 
             val clockSize =
                 logDecision("NarrowLayout: ClockSize") {
                     viewModel.evaluateClockSize {
                         when {
                             viewModel.isMediaVisible -> Decision(ClockSize.SMALL, "isMediaVisible")
-                            viewModel.pixelDynamicClock && viewModel.isNotificationStackActive ->
+                            viewModel.pixelDynamicClock &&
+                                viewModel.isNotificationStackActive &&
+                                !allInNowBar ->
                                 Decision(ClockSize.SMALL, "pixelDynamicClock && notifications")
                             else -> Decision(ClockSize.LARGE, "Default Case")
                         }
@@ -493,8 +503,17 @@ constructor(
                         dimensionResource(R.dimen.notification_min_height) +
                             dimensionResource(R.dimen.notification_shelf_height) +
                             CLOCK_NOTIFICATIONS_GAP * 2
+                    // With every card in the now bar the clock has the whole region, but for the pill.
+                    val barShare by
+                        animateFloatAsState(
+                            if (allInNowBar) 1f else 0f,
+                            tween(CLOCK_FIT_DURATION_MILLIS, easing = Easings.Emphasized),
+                            label = "ClockRoom",
+                        )
+                    val pillRoom =
+                        dimensionResource(R.dimen.notification_shelf_height) + CLOCK_NOTIFICATIONS_GAP
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val clockAreaHeight =
+                        val besideCards =
                             max(clockReserve, maxHeight * LARGE_CLOCK_WITH_NOTIFICATIONS_WEIGHT)
                                 .coerceAtMost(maxHeight * LARGE_CLOCK_WITH_NOTIFICATIONS_MAX_SHARE)
                                 .coerceAtMost(
@@ -503,6 +522,8 @@ constructor(
                                         maxHeight * LARGE_CLOCK_WITH_NOTIFICATIONS_WEIGHT,
                                     )
                                 )
+                        val clockAreaHeight =
+                            lerp(besideCards, max(besideCards, maxHeight - pillRoom), barShare)
                         // Scale the clock down so the stack still has room for a notification.
                         FitLargeClock(
                             clockFit,
@@ -556,6 +577,7 @@ constructor(
                                 with(player) {
                                     SmallClockColumn(
                                         notificationsActive = viewModel.isNotificationStackActive,
+                                        customClock = customStyle != 0,
                                         clock = clock,
                                         media = { MediaCarousel(Modifier.align(Alignment.Start)) },
                                         notifications = { notificationsModifier ->
@@ -801,8 +823,7 @@ constructor(
         ) {
             TwoColumn(modifier) {
                 StartColumn {
-                    ClockAtPosition(clockHidden, customStyle, isLarge = false)
-                    MediaCarousel(Modifier.align(Alignment.Start))
+                    SmallClockAboveMedia(clockHidden, customStyle, notificationsBelow = true)
                     Notifications(aodAlignment = Alignment.TopStart)
                 }
             }
@@ -847,8 +868,7 @@ constructor(
         ) {
             TwoColumn(modifier) {
                 StartColumn {
-                    ClockAtPosition(clockHidden, customStyle, isLarge = false)
-                    MediaCarousel(Modifier.align(Alignment.Start))
+                    SmallClockAboveMedia(clockHidden, customStyle, notificationsBelow = false)
                 }
                 EndColumn { Notifications(aodAlignment = Alignment.TopEnd) }
             }
@@ -869,6 +889,35 @@ constructor(
                     Notifications(aodAlignment = Alignment.TopEnd)
                 }
             }
+        }
+
+        @Composable
+        private fun LockscreenScope<ContentScope>.SmallClockAboveMedia(
+            clockHidden: Boolean,
+            customStyle: Int,
+            notificationsBelow: Boolean,
+        ) {
+            if (customStyle == 0) {
+                ClockAtPosition(clockHidden, customStyle, isLarge = false)
+                MediaCarousel()
+                return
+            }
+            var mediaHeight by remember { mutableFloatStateOf(0f) }
+            val gap = with(LocalDensity.current) { CLOCK_NOTIFICATIONS_GAP.toPx() }
+            val notificationRoom =
+                if (notificationsBelow && viewModel.isNotificationStackActive) {
+                    with(LocalDensity.current) {
+                        (dimensionResource(R.dimen.notification_min_height) +
+                                dimensionResource(R.dimen.notification_shelf_height))
+                            .toPx()
+                    }
+                } else {
+                    0f
+                }
+            Box(Modifier.fitClockAbove(unbounded = true) { mediaHeight + notificationRoom + gap }) {
+                CustomClockView()
+            }
+            Box(Modifier.onSizeChanged { mediaHeight = it.height.toFloat() }) { MediaCarousel() }
         }
 
         @Composable
@@ -1002,15 +1051,30 @@ constructor(
 
     @Composable
     private fun CustomClockView(modifier: Modifier = Modifier) {
+        val clock = remember { arrayOfNulls<ClockStyle>(1) }
         AndroidView(
             // Preserve caller measurement/bounds modifiers while keeping the clock's natural height.
             // The clock style draws its own glass, digit by digit, like Lunaris.
             modifier =
                 modifier
                     .fillMaxWidth()
-                    .wrapContentHeight(Alignment.Top, unbounded = true),
+                    .wrapContentHeight(Alignment.Top, unbounded = true)
+                    // The depth subject is drawn only over the clock, not the whole lock screen.
+                    .depthClockArea()
+                    // The glass reads the screen through View matrices, which miss the fit scale.
+                    .onGloballyPositioned { coordinates ->
+                        val view = clock[0] ?: return@onGloballyPositioned
+                        val w = coordinates.size.width.toFloat()
+                        val h = coordinates.size.height.toFloat()
+                        if (w <= 0f || h <= 0f) return@onGloballyPositioned
+                        val start = coordinates.localToWindow(Offset.Zero)
+                        val end = coordinates.localToWindow(Offset(w, h))
+                        view.setGlassPlacement(
+                            start.x, start.y, (end.x - start.x) / w, (end.y - start.y) / h)
+                    },
             factory = { ctx ->
-                LayoutInflater.from(ctx).inflate(R.layout.keyguard_clock_style, null) as ClockStyle
+                (LayoutInflater.from(ctx).inflate(R.layout.keyguard_clock_style, null) as ClockStyle)
+                    .also { clock[0] = it }
             },
             update = { view ->
                 view.onTimeChanged()

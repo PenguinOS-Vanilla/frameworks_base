@@ -148,6 +148,7 @@ public class NotificationIconContainer extends ViewGroup {
     private int mAddAnimationStartIndex = -1;
     private int mCannedAnimationStartIndex = -1;
     private int mIconSize;
+    private int mIconOverlap;
     private boolean mDisallowNextAnimation;
     private boolean mAnimationsEnabled = true;
     private ArrayMap<String, StatusBarIcon> mReplacingIcons;
@@ -241,7 +242,7 @@ public class NotificationIconContainer extends ViewGroup {
             View child = getChildAt(i);
             measureChild(child, childWidthSpec, heightMeasureSpec);
             if (i <= maxVisibleIcons) {
-                totalWidth += child.getMeasuredWidth();
+                totalWidth += child.getMeasuredWidth() - mIconOverlap;
             }
         }
         final int measuredWidth = resolveSize(totalWidth, widthMeasureSpec);
@@ -263,7 +264,7 @@ public class NotificationIconContainer extends ViewGroup {
             int top = (int) (centerY - height / 2.0f);
             child.layout(0, top, width, top + height);
             if (i == 0) {
-                setIconSize(child.getWidth());
+                setIconSize(child.getWidth() - mIconOverlap);
             }
         }
         getLocationOnScreen(mAbsolutePosition);
@@ -292,6 +293,12 @@ public class NotificationIconContainer extends ViewGroup {
     @VisibleForTesting
     public void setIconSize(int size) {
         mIconSize = size;
+    }
+
+    public void setIconOverlap(int overlap) {
+        if (mIconOverlap == overlap) return;
+        mIconOverlap = overlap;
+        requestLayout();
     }
 
     public void updateState() {
@@ -533,7 +540,8 @@ public class NotificationIconContainer extends ViewGroup {
             }
 
             final float drawingScale = getDrawingScale(view);
-            translationX += iconState.iconAppearAmount * view.getWidth() * drawingScale;
+            translationX += iconState.iconAppearAmount * (view.getWidth() - mIconOverlap)
+                    * drawingScale;
         }
         if (mFirstOverflowIndex != -1) {
             translationX = mVisualOverflowStart;

@@ -21,6 +21,7 @@ import com.android.compose.animation.scene.ObservableTransitionState.Transition
 import com.android.compose.animation.scene.SceneKey
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.penguin.LockscreenStack
+import com.android.systemui.penguin.NowBarStack
 import com.android.systemui.penguin.isCosShadeSwitch
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.scene.domain.interactor.SceneInteractor
@@ -52,14 +53,26 @@ constructor(
     private val notificationStackAppearanceInteractor: NotificationStackAppearanceInteractor,
     private val powerInteractor: PowerInteractor,
 ) {
+    /** Swiping back from Quick Settings would show the hidden stack unfolding otherwise. */
+    private var switchedToQuickSettings = false
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val isStackConstrained: Flow<Boolean> =
         sceneInteractor.transitionStateFlow.flatMapLatest { transitionState ->
+            switchedToQuickSettings =
+                when {
+                    transitionState.isCosShadeSwitch() -> true
+                    transitionState is Idle ->
+                        switchedToQuickSettings &&
+                            Overlays.QuickSettingsShade in transitionState.currentOverlays
+                    else -> switchedToQuickSettings
+                }
             when (transitionState) {
                 is Idle ->
                     flowOf(
                         transitionState.currentScene in keyguardScenes &&
-                            Overlays.NotificationsShade !in transitionState.currentOverlays
+                            Overlays.NotificationsShade !in transitionState.currentOverlays &&
+                            !switchedToQuickSettings
                     )
 
                 is Transition.ChangeScene -> {
@@ -111,7 +124,9 @@ constructor(
                 notificationStackAppearanceInteractor.constrainedAvailableSpace,
                 sharedNotificationContainerInteractor.useExtraShelfSpace,
                 sharedNotificationContainerInteractor.notificationStackChanged,
-                LockscreenStack.expanded,
+                combine(LockscreenStack.expanded, NowBarStack.cardLimitChanges) { expanded, _ ->
+                    expanded
+                },
             ) { showLimited, availableHeight, useExtraShelfSpace, _, expanded ->
                 if (showLimited && expanded) {
                     // Expanded in place: the whole list scrolls, as in the locked shade.

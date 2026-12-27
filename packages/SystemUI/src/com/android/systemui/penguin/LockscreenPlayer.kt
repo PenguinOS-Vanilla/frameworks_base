@@ -16,6 +16,10 @@ interface LockscreenPlayer {
 
     val expansion: Float
 
+    /** How far the player's large artwork covers the wallpaper, 0 to 1. */
+    val artCover: Float
+        get() = 0f
+
     /** How far the player card and notifications have folded into the now bar, 0 to 1. */
     val nowBarFraction: Float
 
@@ -39,7 +43,8 @@ interface LockscreenPlayer {
 
     @Composable fun ObserveSettings()
 
-    fun setMediaVisible(visible: Boolean)
+    /** [present] stays set on the ambient display, where the card is not [visible]. */
+    fun setMediaVisible(visible: Boolean, present: Boolean)
 
     @Composable
     fun Card(
@@ -70,6 +75,7 @@ interface LockscreenPlayer {
     @Composable
     fun ColumnScope.SmallClockColumn(
         notificationsActive: Boolean,
+        customClock: Boolean,
         clock: @Composable () -> Unit,
         media: @Composable ColumnScope.() -> Unit,
         notifications: @Composable (Modifier) -> Unit,

@@ -19,12 +19,15 @@ package com.android.systemui.keyguard.ui.composable.elements
 import android.annotation.DrawableRes
 import android.content.Context
 import android.content.res.Resources
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.view.ViewConfiguration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.graphics.ExperimentalAnimationGraphicsApi
 import androidx.compose.animation.graphics.res.animatedVectorResource
@@ -92,7 +95,9 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenEl
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementProvider
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope
 import com.android.systemui.qs.shared.style.GlassBackdrop
+import com.android.systemui.qs.shared.style.LiquidGlass
 import com.android.systemui.qs.shared.style.LiquidGlassTune
+import com.android.systemui.qs.shared.style.clearGlassOverArt
 import com.android.systemui.qs.shared.style.glassBackdropRegion
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
@@ -177,15 +182,18 @@ constructor(
         val (pressed, setPressed) = remember { mutableStateOf(false) }
 
         val cos = rememberCosFeature(CosFeature.LockscreenGlass)
+        // With the Liquid lens only the lens frost shows.
+        LiquidGlass.notifLookGeneration(context).value
+        val clearFrost = LiquidGlass.clearGlassFrost(context)
         // ColorOS keeps the shortcuts white on the wallpaper whatever the system theme is.
-        val lightGlass = cos && !isSystemInDarkTheme()
+        val lightGlass = cos && clearFrost < 0f && !isSystemInDarkTheme()
         LiquidGlassTune.generation.value
 
         // Tint of the foreground drawable
         val foregroundTint =
             if (quickAffordanceViewModel.isActivated) {
                 MaterialTheme.colorScheme.onPrimaryFixed
-            } else if (cos) {
+            } else if (cos || clearFrost >= 0f) {
                 Color.White
             } else {
                 lerp(
@@ -206,10 +214,14 @@ constructor(
                         else -> 1f
                     },
                 animationSpec =
-                    tween(
-                        durationMillis = ViewConfiguration.get(context).longPressTimeoutMillis,
-                        easing = LinearEasing,
-                    ),
+                    spring(dampingRatio = if (pressed) 0.62f else 0.48f, stiffness = 420f),
+                label = "",
+            )
+
+        val pressLight by
+            animateFloatAsState(
+                targetValue = if (pressed) 1f else 0f,
+                animationSpec = tween(durationMillis = 160),
                 label = "",
             )
 
@@ -252,8 +264,13 @@ constructor(
                             alpha = if (quickAffordanceViewModel.isDimmed) DIM_ALPHA else alpha,
                             translationX = xAnimation.value.x,
                         )
-                        .drawBlurBehind(quickAffordanceViewModel, alpha, cos, lightGlass)
-                        .shortcutBackground(quickAffordanceViewModel, alpha, cos)
+                        .drawBlurBehind(quickAffordanceViewModel, alpha, cos, lightGlass, clearFrost)
+                        .shortcutBackground(quickAffordanceViewModel, alpha, cos, clearFrost)
+                        .drawBehind {
+                            if (pressLight > 0f) {
+                                drawCircle(Color.White.copy(alpha = PRESSED_LIGHT * pressLight))
+                            }
+                        }
                         .clickableShortcut(
                             expandable,
                             quickAffordanceViewModel,
@@ -312,6 +329,7 @@ constructor(
         alpha: Float,
         cos: Boolean,
         lightGlass: Boolean,
+        clearFrost: Float,
     ): Modifier {
         if (enableLockscreenBlur()) {
             val viewRootImpl = LocalView.current.viewRootImpl
@@ -330,6 +348,7 @@ constructor(
                         // The light theme gets ColorOS's light frosted glass, not the dark one.
                         setMaterial(
                             when {
+                                clearFrost >= 0f -> 0
                                 lightGlass ->
                                     LiquidGlassTune.f("ls_shortcut_material", 3f).toInt()
                                 cos -> LiquidGlassTune.f("ls_shortcut_material_dark", 3f).toInt()
@@ -337,12 +356,21 @@ constructor(
                             }
                         )
                         setBlurRadius(
-                            if (cos) LiquidGlassTune.f("cos_blur", 62.0f).toInt()
-                            else blurRadius.roundToPx()
+                            when {
+                                // The tuned blur already follows the lens frost.
+                                clearFrost >= 0f ->
+                                    maxOf(1, LiquidGlassTune.f("cos_blur", 62.0f).toInt())
+                                cos -> LiquidGlassTune.f("cos_blur", 62.0f).toInt()
+                                else -> blurRadius.roundToPx()
+                            }
                         )
                         setCornerRadius(cornerRadius.toPx())
+                        // The blur cannot see the artwork drawn over the wallpaper, so it fades
+                        // out under it.
+                        val artCover = (player?.artCover ?: 0f).coerceIn(0f, 1f)
+                        setXfermode(if (artCover > 0f) null else CutThrough)
                         val backgroundAlpha = if (viewModel.isDimmed) DIM_ALPHA else alpha
-                        setAlpha((backgroundAlpha * 255).toInt())
+                        setAlpha((backgroundAlpha * (1f - artCover) * 255).toInt())
                     }
                     drawIntoCanvas { canvas ->
                         drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())
@@ -367,7 +395,20 @@ constructor(
         viewModel: KeyguardQuickAffordanceViewModel,
         alpha: Float,
         cos: Boolean,
+        clearFrost: Float,
     ): Modifier {
+        if (clearFrost >= 0f && !viewModel.isActivated) {
+            val fill = Color(LiquidGlass.clearGlassSurface(clearFrost))
+            val frosted = if (fill.alpha > 0f) background(fill, CircleShape) else this
+            return if (cos) {
+                frosted.glassBackdropRegion(
+                    dimensionResource(R.dimen.keyguard_affordance_fixed_height) / 2,
+                    if (viewModel.isDimmed) DIM_ALPHA else alpha,
+                )
+            } else {
+                frosted.clearGlassOverArt { player?.artCover ?: 0f }
+            }
+        }
         if (cos) {
             if (viewModel.isActivated) return background(CosActiveShortcutColor, CircleShape)
             // ColorOS frosts the shortcuts light in the light theme and dark in the dark theme.
@@ -473,6 +514,12 @@ constructor(
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
+                            if (
+                                event.type == PointerEventType.Release ||
+                                    event.type == PointerEventType.Exit
+                            ) {
+                                setPressed(false)
+                            }
                             if (!falsingManager.isFalseTap(FalsingManager.LOW_PENALTY)) {
                                 val change = event.changes.firstOrNull()
                                 isTouchInput = change?.type == PointerType.Touch
@@ -526,7 +573,6 @@ constructor(
                                     quickAffordanceViewModel.isActivated
                                 )
                                 triggerQuickAffordance(quickAffordanceViewModel, expandable)
-                                setPressed(false)
                             }
                         },
                     )
@@ -543,7 +589,8 @@ constructor(
     companion object {
         private const val DIM_ALPHA = 0.3f
         private const val SCALE_SELECTED_BUTTON = 1.23f
-        private const val PRESSED_SCALE = 1.5f
+        private const val PRESSED_SCALE = 1.65f
+        private const val PRESSED_LIGHT = 0.42f
 
         private fun isAnimatedVectorDrawable(@DrawableRes res: Int, resources: Resources): Boolean {
             /**
@@ -575,6 +622,8 @@ constructor(
 }
 
 private val ExpandedMediaShortcutColor = Color(0xFF2C2C2E).copy(alpha = 0.6f)
+
+private val CutThrough = PorterDuffXfermode(PorterDuff.Mode.SRC)
 
 private val CosActiveShortcutColor = Color(0xE6FFFFFF)
 

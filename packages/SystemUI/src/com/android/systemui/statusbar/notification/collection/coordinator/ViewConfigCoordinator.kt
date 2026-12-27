@@ -77,7 +77,9 @@ internal constructor(
                 // Blur and tint only change the card background; the text settings need new
                 // views. A slider writes on every step, so apply once it rests.
                 val axTint = uri in AX_TINT_URIS
-                if (uri != BLUR_URI && uri != LOCK_BLUR_URI && uri != TINT_URI && !axTint) {
+                if (uri != BLUR_URI && uri != LOCK_BLUR_URI && uri != TINT_URI && uri != LENS_FROST_URI &&
+                    !axTint
+                ) {
                     glassLookReinflate = true
                 }
                 glassLookHandler.removeCallbacks(applyGlassLook)
@@ -93,6 +95,7 @@ internal constructor(
     private var mReinflateNotificationsOnUserSwitched = false
     private var mDispatchUiModeChangeOnUserSwitched = false
     private var mPipeline: NotifPipeline? = null
+    private var reinflatedAfterUnlock = false
 
     private val mKeyguardUpdateCallback =
         object : KeyguardUpdateMonitorCallback() {
@@ -100,6 +103,14 @@ internal constructor(
                 colorUpdateLogger.logTriggerEvent("VCC.mKeyguardUpdateCallback.onUserSwitching()")
                 log { "ViewConfigCoordinator.onUserSwitching(userId=$userId)" }
                 mIsSwitchingUser = true
+            }
+
+            // Notifications posted during boot were inflated before clear glass was in effect.
+            override fun onUserUnlocked() {
+                if (!reinflatedAfterUnlock && LiquidGlass.whiteCardContent(context)) {
+                    reinflatedAfterUnlock = true
+                    onUiModeChanged()
+                }
             }
 
             override fun onUserSwitchComplete(userId: Int) {
@@ -225,6 +236,7 @@ internal constructor(
         private val BLUR_URI = Settings.Secure.getUriFor(LiquidGlass.NOTIF_BLUR)
         private val TINT_URI = Settings.Secure.getUriFor(LiquidGlass.NOTIF_TINT)
         private val LOCK_BLUR_URI = Settings.Secure.getUriFor(LiquidGlass.LOCK_BLUR)
+        private val LENS_FROST_URI = Settings.Secure.getUriFor(LiquidGlass.LENS_FROST)
         private const val GLASS_LOOK_DELAY_MS = 120L
         private const val AX_TINT_DELAY_MS = 400L
         private val AX_TINT_URIS =

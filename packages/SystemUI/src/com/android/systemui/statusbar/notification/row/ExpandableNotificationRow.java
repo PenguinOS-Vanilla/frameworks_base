@@ -1719,7 +1719,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                 // For non-colorized notifications, use the semi-transparent normal color token
                 // when the row is transparent, and the opaque color token otherwise.
                 if (!isTransparent && mBgTint == NO_COLOR) {
-                    color = mOpaqueColor;
+                    color = opaqueColor();
                 }
             }
         }
@@ -3160,6 +3160,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     @Override
+    public void setGlassAppearAlpha(float alpha) {
+        super.setGlassAppearAlpha(alpha);
+        if (mChildrenContainer != null) {
+            mChildrenContainer.setGlassAppearAlpha(alpha);
+        }
+    }
+
+    @Override
     public void setBlurRegionFade(float fade) {
         super.setBlurRegionFade(fade);
         if (mIsSummaryWithChildren) {
@@ -3172,6 +3180,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         super.setBlurClip(top, bottom);
         if (mIsSummaryWithChildren) {
             mChildrenContainer.setBlurClip(top, bottom);
+        }
+    }
+
+    @Override
+    public void setBlurDepth(int depth) {
+        super.setBlurDepth(depth);
+        if (mIsSummaryWithChildren) {
+            mChildrenContainer.setBlurDepth(depth - 1);
         }
     }
 

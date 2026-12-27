@@ -421,7 +421,7 @@ private fun TileExpandable(
         controller = rememberExpandableController(color = color, shape = shape),
         modifier =
             modifier
-                .then(tileStyle?.run { Modifier.containerBehaviour() } ?: Modifier)
+                .then(tileStyle?.run { Modifier.containerBehaviour(shape) } ?: Modifier)
                 .clip(shape)
                 .motionTestValues { squishiness() exportAs TileMotionTestKeys.Squishness }
                 .verticalSquish(squishiness),

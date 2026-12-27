@@ -24,6 +24,7 @@ import static com.android.systemui.statusbar.notification.TransformState.TRANSFO
 import android.app.Notification;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.util.ArraySet;
 import android.view.NotificationHeaderView;
@@ -186,6 +187,17 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
         text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, (Float) base * scale);
     }
 
+    /** The minimized header keeps the text colours of the theme it was inflated in. */
+    private void keepHeaderTextWhite() {
+        final Context context = mRow.getContext();
+        if (mHeaderText == null || !LiquidGlass.whiteCardContent(context)
+                || Color.luminance(mHeaderText.getCurrentTextColor()) > 0.5f) {
+            return;
+        }
+        mHeaderText.setTextColor(LiquidGlass.clearContentContext(context)
+                .getColor(com.android.internal.R.color.materialColorOnSurface));
+    }
+
     protected void resolveHeaderViews() {
         mIcon = mView.findViewById(com.android.internal.R.id.icon);
         mHeaderText = mView.findViewById(com.android.internal.R.id.header_text);
@@ -246,6 +258,7 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
         resolveHeaderViews();
         emphasizeForGlass(mAppNameText, LiquidGlass.NOTIF_HEADER_WEIGHT);
         scaleForGlass(mAppNameText);
+        keepHeaderTextWhite();
         updateTransformedTypes();
         addRemainingTransformTypes();
         updateCropToPaddingForImageViews();
@@ -280,8 +293,11 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
         }
         final boolean dark = (context.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        final int pill = dark ? COS_DARK_EXPAND_PILL : COS_LIGHT_EXPAND_PILL;
-        final int text = context.getColor(com.android.internal.R.color.materialColorOnSurface);
+        final boolean smoky =
+                com.android.systemui.qs.shared.style.LiquidGlass.smokyCards(context);
+        final int pill = dark || smoky ? COS_DARK_EXPAND_PILL : COS_LIGHT_EXPAND_PILL;
+        final int text = smoky ? android.graphics.Color.WHITE
+                : context.getColor(com.android.internal.R.color.materialColorOnSurface);
         mExpandButton.setDefaultPillColor(pill);
         mExpandButton.setHighlightPillColor(pill);
         mExpandButton.setDefaultTextColor(text);

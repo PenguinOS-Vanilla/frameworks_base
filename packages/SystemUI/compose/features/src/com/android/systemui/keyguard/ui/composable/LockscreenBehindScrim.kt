@@ -21,11 +21,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.colorResource
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenBehindScrimViewModel
+import com.android.systemui.penguin.DepthSubject
 import com.android.systemui.res.R
 
 /** A full-screen scrim that is used to dim the keyguard wallpaper. */
@@ -39,10 +42,15 @@ fun LockscreenBehindScrim(
     }
 
     val animatedAlpha: Float by animateFloatAsState(viewModel.alpha)
+    val color = colorResource(R.color.lockscreen_behind_scrim_color)
+    DisposableEffect(Unit) { onDispose { DepthSubject.wallpaperDim = 0 } }
     Box(
         modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = animatedAlpha }
-            .background(colorResource(R.color.lockscreen_behind_scrim_color))
+            .graphicsLayer {
+                alpha = animatedAlpha
+                DepthSubject.wallpaperDim = color.copy(alpha = color.alpha * animatedAlpha).toArgb()
+            }
+            .background(color)
     )
 }

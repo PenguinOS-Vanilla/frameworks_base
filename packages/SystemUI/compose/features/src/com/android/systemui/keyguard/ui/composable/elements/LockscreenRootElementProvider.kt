@@ -65,6 +65,7 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenEl
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementProvider
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope.Companion.LockscreenElement
+import com.android.systemui.penguin.LockscreenStack
 import com.android.systemui.penguin.rememberLockIconOnTop
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
@@ -405,7 +406,9 @@ private fun TopPadlock(viewModel: DeviceEntryIconViewModel) {
         Modifier.padding(top = LockIconElementProvider.TopLockMargin)
             .size(LockIconElementProvider.TopLockRadius * 2)
             .graphicsLayer {
-                alpha = if (iconType == DeviceEntryIconView.IconType.NONE) 0f else viewAlpha
+                val visible = (1f - 2f * LockscreenStack.bouncerCover).coerceIn(0f, 1f)
+                alpha =
+                    if (iconType == DeviceEntryIconView.IconType.NONE) 0f else viewAlpha * visible
             },
         contentAlignment = Alignment.Center,
     ) {

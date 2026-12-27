@@ -134,6 +134,9 @@ constructor(
     var aodBlurRadius: Float by mutableFloatStateOf(0f)
         private set
 
+    private var lastRequestedState: TransitionState? = null
+    private var lastRequestedBlur: BlurEffect? = null
+
     /** Is brightness slider on shade being used */
     val isBrightnessMirrorShowing: Boolean by
         brightnessMirrorShowingInteractor.isShowing.hydratedStateOf(false)
@@ -183,7 +186,18 @@ constructor(
             "depth_controller_cleanup flag"
     )
     fun requestWindowBackgroundBlur(transitionState: TransitionState) {
-        enqueueOnActivatedScope { applyWindowBackgroundBlur(transitionState) }
+        // Computed here so that ObserveReads sees the transition progress and runs on every frame.
+        val blurEffect =
+            computeBlurRadius(transitionState)?.let {
+                BlurEffect(it, transitionState.computeBackgroundBlurScale())
+            }
+        if (transitionState == lastRequestedState && blurEffect == lastRequestedBlur) return
+        lastRequestedState = transitionState
+        lastRequestedBlur = blurEffect
+        enqueueOnActivatedScope {
+            updateEarlyWakeup(transitionState)
+            blurEffect?.let { logAndApplyBlur(transitionState, it) }
+        }
     }
 
     /** Calculates the combined transition and AOD doze blur effect. */
@@ -234,19 +248,6 @@ constructor(
     ) {
         updateEarlyWakeup(transitionState)
         logAndApplyBlur(transitionState, blurEffect)
-    }
-
-    @Deprecated(
-        "Use the overload that takes BlurEffect instead, as part of the " +
-            "depth_controller_cleanup flag"
-    )
-    private fun applyWindowBackgroundBlur(transitionState: TransitionState) {
-        updateEarlyWakeup(transitionState)
-        val blurRadius = computeBlurRadius(transitionState)
-        blurRadius?.let {
-            val scale = transitionState.computeBackgroundBlurScale()
-            logAndApplyBlur(transitionState, BlurEffect(it, scale))
-        }
     }
 
     private fun updateEarlyWakeup(transitionState: TransitionState) {

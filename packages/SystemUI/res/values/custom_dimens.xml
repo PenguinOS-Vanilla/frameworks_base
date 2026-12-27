@@ -24,4 +24,8 @@
     <!-- Udfps fingerprint animation -->
     <dimen name="udfps_animation_size">280dp</dimen>
     <dimen name="udfps_animation_offset">0dp</dimen>
+    <!-- ColorOS notification spacing: gap between two cards (ColorOS 17: 40 px at 3x) -->
+    <dimen name="notification_cos_gap">13dp</dimen>
+    <!-- Leaves 4 of the 8 between two status bar notification icons, as ColorOS 17 has -->
+    <dimen name="status_bar_cos_icon_overlap">4sp</dimen>
 </resources>

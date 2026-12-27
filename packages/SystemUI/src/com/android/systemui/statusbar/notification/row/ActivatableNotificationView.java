@@ -724,6 +724,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     private void setContentAlpha(float contentAlpha) {
         setAlphaAndLayerType(getContentView(), contentAlpha);
+        setGlassAppearAlpha(contentAlpha);
         // After updating the current view, reset all views.
         if (contentAlpha == 1f) {
             resetAllContentAlphas();
@@ -781,6 +782,12 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
      * @param withOverride should the value be interpolated with {@link #mOverrideTint}
      * @return the calculated background color
      */
+    /** Clear glass draws white text in both themes, so its heads-up takes the dark card. */
+    protected int opaqueColor() {
+        if (!LiquidGlass.whiteCardContent(getContext())) return mOpaqueColor;
+        return ShadeColors.fallbackCardSurface(LiquidGlass.clearContentContext(getContext()));
+    }
+
     private int calculateBgColor(boolean withTint, boolean withOverride) {
         if (withOverride && mOverrideTint != NO_COLOR) {
             int defaultTint = calculateBgColor(withTint, false);
@@ -790,7 +797,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
             return mBgTint;
         } else {
             if (Flags.notificationRowTransparency()) {
-                return usesTransparentBackground() ? mNormalColor : mOpaqueColor;
+                return usesTransparentBackground() ? mNormalColor : opaqueColor();
             } else {
                 return mNormalColor;
             }
@@ -934,6 +941,16 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     /** See {@link NotificationBackgroundView#setLockscreenGlass}. */
     public void setLockscreenGlass(boolean lockscreen) {
         mBackgroundNormal.setLockscreenGlass(lockscreen);
+    }
+
+    /** See {@link NotificationBackgroundView#setBlurDepth}. */
+    public void setBlurDepth(int depth) {
+        mBackgroundNormal.setBlurDepth(depth);
+    }
+
+    /** See {@link NotificationBackgroundView#setGlassAppearAlpha}. */
+    public void setGlassAppearAlpha(float alpha) {
+        mBackgroundNormal.setGlassAppearAlpha(alpha);
     }
 
     /** See {@link NotificationBackgroundView#setBlurViewAlpha}. */

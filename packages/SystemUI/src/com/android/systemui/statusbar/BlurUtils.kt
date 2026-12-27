@@ -86,6 +86,9 @@ constructor(
     val shadeBlurRadius: Float
         get() = maxBlurRadius * customBlurPercentage / 100f
 
+    val cornerBlurRadius: Int
+        get() = (shadeBlurRadius * customBlurPercentage / 100f).toInt().coerceAtLeast(1)
+
     /** The user's blur intensity, 0-200 with 100 the system default. */
     val blurPercentage: Int
         get() = customBlurPercentage
@@ -189,6 +192,7 @@ constructor(
                 earlyWakeupEndNextFrame(builder, APPLY_BLUR_TRACE_NAME)
             }
             lastAppliedBlur = blurRadius
+            com.android.systemui.penguin.BackdropBlur.onWindowBlurApplied(blurRadius)
         }
         builder.withOpaque(opaque)
         transactionApplier.scheduleApply(builder.build())

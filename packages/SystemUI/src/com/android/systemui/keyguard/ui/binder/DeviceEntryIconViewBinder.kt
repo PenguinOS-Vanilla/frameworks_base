@@ -306,6 +306,7 @@ object DeviceEntryIconViewBinder {
                                         R.dimen.fingerprint_icon_blur_radius
                                     )
                                 )
+                                setCornerRadius(min(bgView.width, bgView.height) / 2f)
                                 setVisible(false, false)
                             }
                         bgView.addOnLayoutChangeListener(layoutChangeListener)

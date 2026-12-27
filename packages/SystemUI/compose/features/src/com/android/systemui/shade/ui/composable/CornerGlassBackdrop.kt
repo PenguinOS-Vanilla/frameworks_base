@@ -46,11 +46,7 @@ internal fun CornerGlassBackdrop(panel: () -> Rect, visibility: () -> Float) {
     val view = LocalView.current
     val dark = isSystemInDarkTheme()
     val blurOn = rememberShadeBlur()
-    val blurUtils = BlurUtils.instance
-    val intensity = (blurUtils?.blurPercentage ?: 100) / 100f
-    val radius =
-        if (blurOn) ((blurUtils?.shadeBlurRadius ?: 90f) * intensity).toInt().coerceAtLeast(1)
-        else 0
+    val radius = if (blurOn) BlurUtils.instance?.cornerBlurRadius ?: 90 else 0
     // Without blur the dim carries the panel's contrast alone. It follows the Liquid Glass dim
     // setting like the other shade dims.
     LiquidGlassTune.generation.value

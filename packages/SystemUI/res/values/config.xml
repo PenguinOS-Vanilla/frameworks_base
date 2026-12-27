@@ -1153,7 +1153,7 @@
     <bool name="config_enableInputRouting">false</bool>
 
     <!-- If AOD can show an ambient version of the wallpaper (-1 means ignore) -->
-    <integer name="config_dozeSupportsAodWallpaperOverride">-1</integer>
+    <integer name="config_dozeSupportsAodWallpaperOverride">1</integer>
 
     <!-- Whether to show the large screen privacy indicator. -->
     <bool name="config_largeScreenPrivacyIndicator">false</bool>

@@ -5,6 +5,7 @@
 
 package com.android.systemui.penguin
 
+import android.content.ContentResolver
 import android.content.Context
 import android.database.ContentObserver
 import android.os.Handler
@@ -34,6 +35,8 @@ enum class CosFeature(val key: String, val defaultOn: Boolean = false) {
 
     companion object {
         const val ALL = "penguin_cos_experience"
+        internal const val GLASS = "penguin_liquid_glass"
+        internal const val GLASS_STYLE = "penguin_liquid_glass_style"
     }
 }
 
@@ -45,8 +48,14 @@ object CosFeatures {
         if (feature == CosFeature.Island) return true
         val resolver = context.contentResolver
         val all = Settings.Secure.getInt(resolver, CosFeature.ALL, if (feature.defaultOn) 1 else 0)
-        return Settings.Secure.getInt(resolver, feature.key, all) == 1
+        // ColorOS's Liquid Glass style brings its shade glass with it.
+        val fallback = if (feature == CosFeature.ShadeLook && cosGlass(resolver)) 1 else all
+        return Settings.Secure.getInt(resolver, feature.key, fallback) == 1
     }
+
+    private fun cosGlass(resolver: ContentResolver): Boolean =
+        Settings.Secure.getInt(resolver, CosFeature.GLASS, 0) == 1 &&
+            Settings.Secure.getInt(resolver, CosFeature.GLASS_STYLE, 0) == 1
 
     @JvmStatic
     fun state(context: Context, feature: CosFeature): StateFlow<Boolean> =
@@ -61,16 +70,18 @@ object CosFeatures {
                             }
                         }
                     val resolver = app.contentResolver
-                    resolver.registerContentObserver(
-                        Settings.Secure.getUriFor(CosFeature.ALL),
-                        false,
-                        observer,
-                    )
-                    resolver.registerContentObserver(
-                        Settings.Secure.getUriFor(feature.key),
-                        false,
-                        observer,
-                    )
+                    val keys = mutableListOf(CosFeature.ALL, feature.key)
+                    if (feature == CosFeature.ShadeLook) {
+                        keys += CosFeature.GLASS
+                        keys += CosFeature.GLASS_STYLE
+                    }
+                    for (key in keys) {
+                        resolver.registerContentObserver(
+                            Settings.Secure.getUriFor(key),
+                            false,
+                            observer,
+                        )
+                    }
                 }
             }
         }

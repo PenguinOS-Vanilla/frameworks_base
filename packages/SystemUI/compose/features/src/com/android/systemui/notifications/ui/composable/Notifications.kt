@@ -205,6 +205,7 @@ fun ContentScope.ConstrainedNotificationStack(
                     debugLog(viewModel) { "Constrained.container onUnplaced" }
                     viewModel.resetStackBounds()
                     viewModel.onLockScreenStackBottomChanged(-1f)
+                    if (!LockscreenStack.isExpanded()) LockscreenStack.cardsTop = Float.NaN
                 }
     ) {
         StackPlaceholder(
@@ -220,7 +221,10 @@ fun ContentScope.ConstrainedNotificationStack(
                         )
                         stackTopListener?.invoke(coordinates.positionInWindow().y)
                         if (!LockscreenStack.isExpanded()) {
-                            LockscreenStack.stackTop = coordinates.positionInWindow().y
+                            val top = coordinates.positionInWindow().y
+                            LockscreenStack.stackTop = top
+                            LockscreenStack.cardsTop =
+                                if (coordinates.size.height > 0) top else Float.NaN
                         }
                     },
         )

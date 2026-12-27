@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -494,9 +495,9 @@ object CommonTileDefaults {
         @ReadOnlyComposable
         get() =
             if (DesktopSizing.isEnabled) {
-                smallIconSize
+                smallIconSize * tileScale
             } else {
-                largeIconSize
+                largeIconSize * tileScale
             }
 
     // The size of the icon in the tile with an icon only.
@@ -505,9 +506,9 @@ object CommonTileDefaults {
         @ReadOnlyComposable
         get() =
             if (DesktopSizing.isEnabled) {
-                largeIconSize
+                largeIconSize * tileScale
             } else {
-                smallIconSize
+                smallIconSize * tileScale
             }
 
     val StartPadding: Dp
@@ -515,15 +516,27 @@ object CommonTileDefaults {
         @ReadOnlyComposable
         get() = dimensionResource(id = R.dimen.common_tile_default_start_padding)
 
+    val LocalTileHeight = compositionLocalOf<Dp?> { null }
+
     val TileHeight: Dp
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalTileHeight.current ?: defaultTileHeight
+
+    private val defaultTileHeight: Dp
         @Composable
         @ReadOnlyComposable
         get() = dimensionResource(id = R.dimen.common_tile_default_tile_height)
 
+    private val tileScale: Float
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalTileHeight.current?.let { it / defaultTileHeight } ?: 1f
+
     val ToggleTargetSize: Dp
         @Composable
         @ReadOnlyComposable
-        get() = dimensionResource(id = R.dimen.common_tile_default_toggle_target_size)
+        get() = dimensionResource(id = R.dimen.common_tile_default_toggle_target_size) * tileScale
 
     val SideIconWidth = 32.dp
     val SideIconHeight = 20.dp

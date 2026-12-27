@@ -188,8 +188,10 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaSecondaryActionViewM
 import com.android.systemui.media.remedia.ui.viewmodel.MediaSettingsButtonViewModel
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.verticalSquish
+import com.android.systemui.qs.shared.style.LiquidGlass
 import com.android.systemui.qs.shared.style.LiquidGlassSurface
 import com.android.systemui.qs.shared.style.LocalGlassClipWindow
+import com.android.systemui.qs.shared.style.glassBlurRegion
 import com.android.systemui.qs.shared.style.glassRim
 import com.android.systemui.qs.shared.style.liquidGlassOn
 import com.android.systemui.res.R
@@ -470,8 +472,17 @@ private fun Card(
         stlState.setTargetScene(targetScene = cardStyle.toScene(), animationScope = this)
     }
 
+    val lensContext = LocalContext.current
+    val lens = remember(lensContext) { LiquidGlass.lens(lensContext) }.value
     Box(modifier) {
-        if (carouselStyle != MediaPresentationStyle.Compact) {
+        if (carouselStyle != MediaPresentationStyle.Compact && lens) {
+            Box(
+                Modifier.matchParentSize()
+                    .sysuiResTag(MediaRes.BACKGROUND)
+                    .glassBlurRegion(CompactCardShape, clipSideways = true)
+                    .background(LiquidGlassSurface, CompactCardShape)
+            )
+        } else if (carouselStyle != MediaPresentationStyle.Compact) {
             CardBackground(
                 image = viewModel.background,
                 colorScheme = colorScheme,

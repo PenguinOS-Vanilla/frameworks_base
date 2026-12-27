@@ -23,6 +23,7 @@ import androidx.annotation.VisibleForTesting
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.penguin.CardDeck
 import com.android.systemui.penguin.LockscreenStack
+import com.android.systemui.penguin.NowBarStack
 import com.android.systemui.qs.shared.style.LiquidGlass
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
@@ -200,6 +201,15 @@ constructor(
                 "\n\tspaceForShelf $shelfSpace" +
                 "\n\tshelfIntrinsicHeight $shelfHeight"
         }
+        // Before the space is looked at: the clock gives way for a new card only when told of it.
+        val cardLimit =
+            if (onLockscreen()) {
+                NowBarStack.cardLimit(
+                    stack.showableChildren().filterIsInstance<ExpandableNotificationRow>()
+                )
+            } else {
+                Int.MAX_VALUE
+            }
         if (notifSpace + shelfSpace <= 0f) {
             log { "--- No space to show anything. maxNotifs=0" }
             return 0
@@ -273,7 +283,11 @@ constructor(
             val lockscreenMax = maxKeyguardNotifications.safeIncrementIf(increaseMaxForMedia)
             maxNotifications = min(lockscreenMax, maxNotifications)
             // The deck shows the first cards; the rest go to the pill.
-            if (CardDeck.enabled) maxNotifications = min(CardDeck.CARDS, maxNotifications)
+            if (CardDeck.enabled) {
+                val cards = if (NowBarStack.holdsRest) 1 else CardDeck.CARDS
+                maxNotifications = min(cards, maxNotifications)
+            }
+            maxNotifications = min(cardLimit, maxNotifications)
         }
 
         // Could be < 0 if the space available is less than the shelf size. Returns 0 in this case.

@@ -62,7 +62,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -73,6 +79,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -117,6 +125,7 @@ fun ContentScope.FooterActionsWithAnimatedVisibility(
     customizingAnimationDuration: Int,
     modifier: Modifier = Modifier,
     extraAction: @Composable () -> Unit = {},
+    buttonPress: (Shape) -> Modifier = { Modifier },
 ) {
     AnimatedVisibility(
         visible = !isCustomizing,
@@ -136,10 +145,21 @@ fun ContentScope.FooterActionsWithAnimatedVisibility(
             // This view has its own horizontal padding
             // TODO(b/321716470) This should use a lifecycle tied to the scene.
             Element(QuickSettings.Elements.FooterActions, Modifier) {
-                FooterActions(viewModel = viewModel, extraAction = extraAction)
+                FooterActions(viewModel, extraAction = extraAction, buttonPress = buttonPress)
             }
         }
     }
+}
+
+/** The visible disc of an icon button, without the 4dp that enlarge its touch target. */
+private object IconPressShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
+        Outline.Rounded(
+            RoundRect(
+                size.toRect().deflate(with(density) { 4.dp.toPx() }),
+                CornerRadius(size.minDimension / 2),
+            )
+        )
 }
 
 /** The Quick Settings footer actions row. */
@@ -148,6 +168,7 @@ fun FooterActions(
     viewModel: FooterActionsViewModel,
     modifier: Modifier = Modifier,
     extraAction: @Composable () -> Unit = {},
+    buttonPress: (Shape) -> Modifier = { Modifier },
 ) {
     val context = LocalContext.current
 
@@ -246,12 +267,18 @@ fun FooterActions(
             val textViewModel: FooterTextButtonViewModel? =
                 textFeedback as? TextFeedbackViewModel.LoadedTextFeedback
                     ?: (security ?: foregroundServices)
-            AnimatedFooterTextButton(textViewModel, useModifierBasedExpandable, Modifier.weight(1f))
+            AnimatedFooterTextButton(
+                textViewModel,
+                useModifierBasedExpandable,
+                Modifier.weight(1f),
+                buttonPress,
+            )
 
             // Only add the foreground services number if text shouldn't be displayed
             ForegroundServicesNumberButton(
                 { foregroundServices.takeIf { it?.model?.displayText == false } },
                 useModifierBasedExpandable,
+                buttonPress(IconPressShape),
             )
 
             extraAction()
@@ -259,17 +286,17 @@ fun FooterActions(
             IconButton(
                 { userSwitcher },
                 useModifierBasedExpandable,
-                Modifier.sysuiResTag("multi_user_switch"),
+                buttonPress(IconPressShape).sysuiResTag("multi_user_switch"),
             )
             IconButton(
                 { settings },
                 useModifierBasedExpandable,
-                Modifier.sysuiResTag("settings_button_container"),
+                buttonPress(IconPressShape).sysuiResTag("settings_button_container"),
             )
             IconButton(
                 { viewModel.power },
                 useModifierBasedExpandable,
-                Modifier.sysuiResTag("pm_lite"),
+                buttonPress(IconPressShape).sysuiResTag("pm_lite"),
             )
         }
     }
@@ -286,6 +313,7 @@ private fun AnimatedFooterTextButton(
     textViewModel: FooterTextButtonViewModel?,
     useModifierBasedExpandable: Boolean,
     modifier: Modifier = Modifier,
+    buttonPress: (Shape) -> Modifier = { Modifier },
 ) {
     val transition = updateTransition(textViewModel?.model)
     val scaleY by transition.animateFloat { if (it == null) FOOTER_TEXT_MINIMUM_SCALE_Y else 1f }
@@ -308,7 +336,10 @@ private fun AnimatedFooterTextButton(
             color = colors.background,
             contentColor = colors.content,
             borderStroke = colors.border,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .then(if (onClick != null) buttonPress(CircleShape) else Modifier),
             onClick = onClick,
             useModifierBasedImplementation = useModifierBasedExpandable,
         ) {
@@ -354,6 +385,7 @@ private fun AnimatedFooterTextButton(
 private fun ForegroundServicesNumberButton(
     model: () -> FooterActionsForegroundServicesButtonViewModel?,
     useModifierBasedExpandable: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val transition = updateTransition(model())
     val alpha by transition.animateFloat { if (it == null) 0f else 1f }
@@ -370,7 +402,7 @@ private fun ForegroundServicesNumberButton(
             showNewDot = it.model.hasNewChanges,
             onClick = onClick,
             useModifierBasedExpandable,
-            modifier = Modifier.graphicsLayer { this.alpha = alpha },
+            modifier = modifier.graphicsLayer { this.alpha = alpha },
         )
     }
 }
