@@ -71,6 +71,9 @@ public class UdfpsAnimation extends ImageView {
     /** L.L.E's touch ripple runs its simulation in real time over this long, as it does there. */
     private static final long WATER_RIPPLE_MS = 800;
 
+    /** Some packs ask for as little as 6 ms, which relied on AnimationDrawable falling behind. */
+    private static final int MIN_FRAME_MS = 20;
+
     private static final long MIN_RUN_MS = 500;
     private static final long MAX_RUN_MS = 2500;
 
@@ -307,11 +310,7 @@ public class UdfpsAnimation extends ImageView {
             return;
         }
 
-        if (mShowing && !isAttachedToWindow()) {
-            mShowing = false;
-        }
-
-        if (mShowing && isAttachedToWindow()) {
+        if (mShowing && isAdded(this)) {
             // Still playing: a new touch keeps the run going rather than ending it.
             mMainHandler.removeCallbacks(mFinishRun);
             mPendingRemove = false;
@@ -321,7 +320,7 @@ public class UdfpsAnimation extends ImageView {
         try {
             startPlayback();
             mRunEnd = mStartTime + mStyle.runLength();
-            if (!isAttachedToWindow()) {
+            if (!isAdded(this)) {
                 mWindowManager.addView(this, mAnimParams);
             } else {
                 mWindowManager.updateViewLayout(this, mAnimParams);
@@ -333,6 +332,11 @@ public class UdfpsAnimation extends ImageView {
             stopPlayback();
             Log.e(LOG_TAG, "Error adding animation window", e);
         }
+    }
+
+    /** isAttachedToWindow() is only true from the window's first frame. */
+    private static boolean isAdded(View view) {
+        return view.getParent() != null;
     }
 
     /** Plays the L.L.E water ripple from the sensor. Each touch starts a new one. */
@@ -377,7 +381,7 @@ public class UdfpsAnimation extends ImageView {
         if (mWaterView == view) mWaterView = null;
         view.cancel();
         try {
-            if (view.isAttachedToWindow()) mWindowManager.removeViewImmediate(view);
+            if (isAdded(view)) mWindowManager.removeViewImmediate(view);
         } catch (RuntimeException e) {
             Log.e(LOG_TAG, "Error removing water ripple window", e);
         }
@@ -405,7 +409,7 @@ public class UdfpsAnimation extends ImageView {
         mMainHandler.removeCallbacks(mFinishRun);
         stopPlayback();
         try {
-            if (isAttachedToWindow()) {
+            if (isAdded(this)) {
                 mWindowManager.removeViewImmediate(this);
             }
         } catch (RuntimeException e) {
@@ -553,13 +557,20 @@ public class UdfpsAnimation extends ImageView {
             if (ids.isEmpty()) {
                 return null;
             }
+            int total = 0;
+            for (int duration : durations) {
+                total += duration;
+            }
+            // Stretched as a whole, to keep the easing of the packs with uneven frames.
+            final float stretch =
+                    Math.max(1f, (float) MIN_FRAME_MS * durations.size() / total);
             final int[] frameIds = new int[ids.size()];
             final int[] frameStarts = new int[ids.size()];
             int time = 0;
             for (int i = 0; i < frameIds.length; i++) {
                 frameIds[i] = ids.get(i);
                 frameStarts[i] = time;
-                time += durations.get(i);
+                time += Math.round(durations.get(i) * stretch);
             }
 
             final BitmapFactory.Options bounds = new BitmapFactory.Options();

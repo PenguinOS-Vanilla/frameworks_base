@@ -346,7 +346,7 @@ public class QuickLaunchController implements CoreStartable,
             Log.d(TAG, "Unlocked with the screen off and a touch already down");
             mAwaitingTouch = false;
             mMainHandler.postDelayed(mSafetyUnlockRunnable, SAFETY_UNLOCK_TIMEOUT_MS);
-            mMainHandler.postDelayed(mLongPressRunnable, getAwaitTouchHoldMs());
+            mMainHandler.postDelayed(mLongPressRunnable, getRemainingHoldMs());
         } else {
             Log.d(TAG, "Unlocked with the screen off, waiting for a touch on the sensor");
             mAwaitingTouch = true;
@@ -369,12 +369,13 @@ public class QuickLaunchController implements CoreStartable,
 
         Log.d(TAG, "Touch on the sensor after the screen-off unlock, scheduling Quick Launch");
         mMainHandler.postDelayed(mSafetyUnlockRunnable, SAFETY_UNLOCK_TIMEOUT_MS);
-        mMainHandler.postDelayed(mLongPressRunnable, getAwaitTouchHoldMs());
+        mMainHandler.postDelayed(mLongPressRunnable, getRemainingHoldMs());
     }
 
-    // The unlock already took part of the hold, so only wait half the hold time here.
-    private long getAwaitTouchHoldMs() {
-        return QuickLaunchHelper.getInstance(mContext).getHoldTimeMs() / 2;
+    private long getRemainingHoldMs() {
+        long elapsed = mTouchDownTime > 0 ? SystemClock.uptimeMillis() - mTouchDownTime : 0L;
+        long holdTime = QuickLaunchHelper.getInstance(mContext).getHoldTimeMs();
+        return Math.max(150L, holdTime - elapsed);
     }
 
     private void onAwaitTouchTimeout() {
@@ -506,14 +507,10 @@ public class QuickLaunchController implements CoreStartable,
                 if (mOverlayShowing) {
                     mContainer.onPointerMove(x, y);
                 } else if (mGestureActive && mFingerDown) {
-                                        double dist = Math.hypot(x - mTouchDownX, y - mTouchDownY);
-                    float density = mContext.getResources().getDisplayMetrics().density;
-                    if (dist > 25 * density) {
-                        mMainHandler.removeCallbacks(mLongPressRunnable);
-                        onLongPressTriggered();
-                        if (mOverlayShowing) {
-                            mContainer.onPointerMove(x, y);
-                        }
+                    // Leaving the sensor before the hold time is up is a swipe, not a hold.
+                    double dist = Math.hypot(x - mTouchDownX, y - mTouchDownY);
+                    if (dist > mAuthController.getUdfpsRadius() * AWAIT_TOUCH_RADIUS_SCALE) {
+                        dismissOverlay();
                     }
                 }
                 break;
