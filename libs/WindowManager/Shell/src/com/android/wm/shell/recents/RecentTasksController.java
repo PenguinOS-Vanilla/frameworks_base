@@ -834,6 +834,11 @@ public class RecentTasksController implements TaskStackListenerCallback,
     private boolean extractAndAddSplitGroupedTask(@NonNull TaskInfo taskInfo,
             @NonNull Map<Integer, TaskInfo> remainingTasks,
             @NonNull ArrayList<GroupedTaskInfo> tasksOut) {
+        // A third split app found before its pair groups with that pair.
+        final int ownerTaskId = thirdOwner(taskInfo.taskId);
+        if (ownerTaskId != INVALID_TASK_ID && remainingTasks.containsKey(ownerTaskId)) {
+            taskInfo = remainingTasks.get(ownerTaskId);
+        }
         final int pairedTaskId = mSplitTasks.get(taskInfo.taskId, INVALID_TASK_ID);
         if (pairedTaskId == INVALID_TASK_ID || !remainingTasks.containsKey(pairedTaskId)) {
             return false;
@@ -842,13 +847,34 @@ public class RecentTasksController implements TaskStackListenerCallback,
         // Add both this task and its pair to the list, and mark the paired task to be
         // skipped when it is encountered in the list
         final TaskInfo pairedTaskInfo = remainingTasks.get(pairedTaskId);
+        final SplitBounds bounds = mTaskSplitBoundsMap.get(pairedTaskId);
+        final TaskInfo thirdTaskInfo = bounds != null && bounds.hasThird()
+                && bounds.thirdTaskId != taskInfo.taskId && bounds.thirdTaskId != pairedTaskId
+                ? remainingTasks.get(bounds.thirdTaskId) : null;
         remainingTasks.remove(taskInfo.taskId);
         remainingTasks.remove(pairedTaskId);
+        if (thirdTaskInfo != null) {
+            remainingTasks.remove(thirdTaskInfo.taskId);
+            tasksOut.add(GroupedTaskInfo.forSplitTasks(taskInfo, pairedTaskInfo, thirdTaskInfo,
+                    bounds));
+            return true;
+        }
         tasksOut.add(GroupedTaskInfo.forSplitTasks(taskInfo, pairedTaskInfo,
                 mTaskSplitBoundsMap.get(pairedTaskId)));
         ProtoLog.v(
                 WM_SHELL_RECENT_TASKS, "Added split tasks: %d, %d", taskInfo.taskId, pairedTaskId);
         return true;
+    }
+
+    /** The split app whose pair holds {@code taskId} as its third app, if any. */
+    private int thirdOwner(int taskId) {
+        for (Map.Entry<Integer, SplitBounds> entry : mTaskSplitBoundsMap.entrySet()) {
+            final SplitBounds bounds = entry.getValue();
+            if (bounds != null && bounds.hasThird() && bounds.thirdTaskId == taskId) {
+                return entry.getKey();
+            }
+        }
+        return INVALID_TASK_ID;
     }
 
     /** Dumps the set of tasks to protolog */

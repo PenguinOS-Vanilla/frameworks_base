@@ -521,6 +521,7 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         mDisplayController = displayController;
         mPenguinPanes = new PenguinSplitPanes(mContext, this, mTaskOrganizer, mDisplayController,
                 mainExecutor);
+        mPenguinPanes.registerAddThirdApp();
         if (!enableFlexibleSplit()) {
             mThirdPane = new PenguinThirdPane(mContext, mTaskOrganizer, mDisplayId, mSyncQueue,
                     iconProvider, mWindowDecorViewModel, mBubbleController, this);
@@ -2599,6 +2600,23 @@ public class StageCoordinator extends StageCoordinatorAbstract {
             SplitBounds splitBounds = new SplitBounds(topLeftBounds, bottomRightBounds,
                     leftTopTaskId, rightBottomTaskId,  leftTopTaskIds, rightBottomTaskIds,
                     currentSnapPosition);
+            final int thirdTaskId = hasThirdPane() ? mThirdPane.getRecentsTaskId() : INVALID_TASK_ID;
+            if (thirdTaskId != INVALID_TASK_ID && thirdTaskId != leftTopTaskId
+                    && thirdTaskId != rightBottomTaskId) {
+                final Rect lt = new Rect();
+                final Rect rb = new Rect();
+                final Rect third = new Rect();
+                mThirdPane.paneBounds(mSplitLayout, lt, rb, third);
+                final Rect screen = new Rect(0, 0, mSplitLayout.getDisplayWidth(),
+                        mSplitLayout.getDisplayHeight());
+                if (!lt.intersect(screen)) lt.setEmpty();
+                if (!rb.intersect(screen)) rb.setEmpty();
+                if (!third.intersect(screen)) third.setEmpty();
+                if (!lt.isEmpty() && !rb.isEmpty() && !third.isEmpty()) {
+                    splitBounds = splitBounds.withThird(thirdTaskId, lt, rb, third,
+                            mThirdPane.getLayout());
+                }
+            }
 
             // Update the pair for the top tasks
             boolean added = recentTasks.addSplitPair(mainStageTopTaskId,
@@ -2998,8 +3016,11 @@ public class StageCoordinator extends StageCoordinatorAbstract {
     @Override
     public void onSaveAppGroup() {
         if (mPenguinPanes == null || mSplitLayout == null) return;
+        final boolean third = hasThirdPane();
         mPenguinPanes.saveAppGroup(getTopLeftStage(), getBottomRightStage(),
-                mSplitLayout.calculateCurrentSnapPosition());
+                mSplitLayout.calculateCurrentSnapPosition(),
+                third ? mThirdPane.mStage : null,
+                third ? mThirdPane.getLayout() : PenguinThirdPane.LAYOUT_ONE_TWO);
     }
 
     void attachThirdPane() {
@@ -3018,6 +3039,7 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         updateWindowBounds(mSplitLayout, wct);
         updateThirdPaneAdjacency(wct);
         applyThirdPaneTransaction(wct);
+        updateRecentTasksSplitPair();
     }
 
     /**
@@ -3060,6 +3082,19 @@ public class StageCoordinator extends StageCoordinatorAbstract {
     @Nullable
     PenguinThirdPane getThirdPane() {
         return mThirdPane;
+    }
+
+    @Nullable
+    SurfaceControl getSplitRootLeash() {
+        return mRootTaskLeash;
+    }
+
+    /** The bounds follow when the finger lifts. */
+    void previewThirdPane() {
+        if (mSplitLayout == null || !isSplitActive()) return;
+        final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        updateSurfaceBounds(mSplitLayout, t, false /* applyResizingOffset */);
+        t.apply();
     }
 
     /** A running task moves in, a recent one restarts, else {@code intent} launches. */

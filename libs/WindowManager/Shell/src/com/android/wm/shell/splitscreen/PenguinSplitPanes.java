@@ -91,6 +91,15 @@ final class PenguinSplitPanes {
     static final String EXTRA_COMPONENTS = "components";
     static final String EXTRA_USERS = "users";
     static final String EXTRA_SNAP_POSITION = "snap_position";
+    static final String EXTRA_THIRD_LAYOUT = "third_layout";
+    /** Sent by the launcher once the group's two apps are in split. */
+    static final String ACTION_ADD_THIRD_APP = "com.android.wm.shell.action.ADD_THIRD_APP";
+    static final String EXTRA_COMPONENT = "component";
+    static final String EXTRA_USER = "user";
+    static final String EXTRA_TASK_ID = "task_id";
+    private static final String SENDER_PERMISSION = "android.permission.MANAGE_ACTIVITY_TASKS";
+    private static final long THIRD_APP_RETRY_MS = 150;
+    private static final int THIRD_APP_TRIES = 40;
 
     private static final float HANDLE_WIDTH_DP = 72f;
 
@@ -179,13 +188,16 @@ final class PenguinSplitPanes {
         if (handle != null && handle.mLeash != null) t.hide(handle.mLeash);
     }
 
-    /** Sends the two split apps to the launcher to save as an app group. */
+    /** Sends the split apps to the launcher to save as an app group. */
     void saveAppGroup(StageTaskListener topLeft, StageTaskListener bottomRight,
-            int snapPosition) {
+            int snapPosition, StageTaskListener third,
+            int thirdLayout) {
         final RunningTaskInfo first = topTask(topLeft);
         final RunningTaskInfo second = topTask(bottomRight);
+        final RunningTaskInfo extra = third != null ? topTask(third) : null;
         final ComponentName a = first != null ? component(first) : null;
         final ComponentName b = second != null ? component(second) : null;
+        final ComponentName c = extra != null ? component(extra) : null;
         final ComponentName recents = ComponentName.unflattenFromString(mContext.getString(
                 com.android.internal.R.string.config_recentsComponentName));
         if (a == null || b == null || recents == null) {
@@ -195,10 +207,84 @@ final class PenguinSplitPanes {
         final Intent intent = new Intent(ACTION_SAVE_APP_PAIR)
                 .setPackage(recents.getPackageName())
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                .putExtra(EXTRA_COMPONENTS, new String[] {a.flattenToString(), b.flattenToString()})
-                .putExtra(EXTRA_USERS, new int[] {first.userId, second.userId})
                 .putExtra(EXTRA_SNAP_POSITION, snapPosition);
+        if (c != null) {
+            intent.putExtra(EXTRA_COMPONENTS, new String[] {
+                            a.flattenToString(), b.flattenToString(), c.flattenToString()})
+                    .putExtra(EXTRA_USERS, new int[] {first.userId, second.userId, extra.userId})
+                    .putExtra(EXTRA_THIRD_LAYOUT, thirdLayout);
+        } else {
+            intent.putExtra(EXTRA_COMPONENTS,
+                            new String[] {a.flattenToString(), b.flattenToString()})
+                    .putExtra(EXTRA_USERS, new int[] {first.userId, second.userId});
+        }
         mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
+    }
+
+    void registerAddThirdApp() {
+        mContext.registerReceiverForAllUsers(new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                final String name = intent.getStringExtra(EXTRA_COMPONENT);
+                final ComponentName cn =
+                        name != null ? ComponentName.unflattenFromString(name) : null;
+                final int user = intent.getIntExtra(EXTRA_USER, UserHandle.USER_NULL);
+                final int taskId = intent.getIntExtra(EXTRA_TASK_ID, INVALID_TASK_ID);
+                final int layout = intent.getIntExtra(EXTRA_THIRD_LAYOUT,
+                        PenguinThirdPane.LAYOUT_ONE_TWO);
+                if (taskId == INVALID_TASK_ID && (cn == null || user == UserHandle.USER_NULL)) {
+                    return;
+                }
+                mMainExecutor.execute(() -> addThirdWhenReady(cn, user, taskId, layout, 0));
+            }
+        }, new android.content.IntentFilter(ACTION_ADD_THIRD_APP), SENDER_PERMISSION,
+                null /* scheduler */, Context.RECEIVER_EXPORTED);
+    }
+
+    private void addThirdWhenReady(ComponentName cn, int user, int taskId, int layout,
+            int tries) {
+        final PenguinThirdPane third = mCoordinator.getThirdPane();
+        if (taskId != INVALID_TASK_ID && mCoordinator.hasThirdPane() && third != null
+                && third.getTopTaskId() == taskId) {
+            // The pair comes back from recents at its default split.
+            applyLayoutWhenShown(layout, 0);
+            return;
+        }
+        if (!mCoordinator.canAddThirdPane()) {
+            if (tries < THIRD_APP_TRIES) {
+                mMainExecutor.executeDelayed(
+                        () -> addThirdWhenReady(cn, user, taskId, layout, tries + 1),
+                        THIRD_APP_RETRY_MS);
+            } else {
+                Log.w(TAG, "addThirdApp: split screen never took a third app for "
+                        + (cn != null ? cn : taskId));
+            }
+            return;
+        }
+        if (taskId != INVALID_TASK_ID) {
+            if (mCoordinator.addThirdPaneApp(taskId, null /* intent */, null /* base */)) {
+                applyLayoutWhenShown(layout, 0);
+            }
+            return;
+        }
+        final PendingIntent intent = PendingIntent.getActivityAsUser(mContext,
+                0 /* requestCode */,
+                Intent.makeMainActivity(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                null /* options */, UserHandle.of(user));
+        if (mCoordinator.addThirdPaneApp(INVALID_TASK_ID, intent, null /* base */)) {
+            applyLayoutWhenShown(layout, 0);
+        }
+    }
+
+    private void applyLayoutWhenShown(int layout, int tries) {
+        if (mCoordinator.hasThirdPane()) {
+            mCoordinator.setThirdPaneLayout(layout);
+        } else if (tries < THIRD_APP_TRIES) {
+            mMainExecutor.executeDelayed(() -> applyLayoutWhenShown(layout, tries + 1),
+                    THIRD_APP_RETRY_MS);
+        }
     }
 
     private RunningTaskInfo topTask(StageTaskListener stage) {

@@ -72,6 +72,18 @@ public class SplitBounds implements Parcelable {
     @NonNull
     public final List<Integer> rightBottomTaskIds;
 
+    /** The third app, or {@code INVALID_TASK_ID}. */
+    public final int thirdTaskId;
+    /** With a third app, else null. */
+    @android.annotation.Nullable
+    public final Rect leftTopPaneBounds;
+    /** With a third app, else null. */
+    @android.annotation.Nullable
+    public final Rect rightBottomPaneBounds;
+    @android.annotation.Nullable
+    public final Rect thirdPaneBounds;
+    public final int thirdLayout;
+
     public SplitBounds(Rect leftTopBounds, Rect rightBottomBounds,
             int leftTopTaskId, int rightBottomTaskId,
             @NonNull List<Integer> leftTopTaskIds, @NonNull List<Integer> rightBottomTaskIds,
@@ -92,6 +104,11 @@ public class SplitBounds implements Parcelable {
         this.leftTopTaskId = leftTopTaskId;
         this.rightBottomTaskId = rightBottomTaskId;
         this.snapPosition = snapPosition;
+        this.thirdTaskId = INVALID_TASK_ID;
+        this.leftTopPaneBounds = null;
+        this.rightBottomPaneBounds = null;
+        this.thirdPaneBounds = null;
+        this.thirdLayout = 0;
 
         if (rightBottomBounds.top > leftTopBounds.top) {
             // vertical apps, horizontal divider
@@ -118,6 +135,40 @@ public class SplitBounds implements Parcelable {
         topTaskPercent = leftTopBounds.height() / totalHeight;
         dividerWidthPercent = visualDividerBounds.width() / totalWidth;
         dividerHeightPercent = visualDividerBounds.height() / totalHeight;
+    }
+
+    private SplitBounds(SplitBounds base, int thirdTaskId, Rect leftTopPane,
+            Rect rightBottomPane, Rect thirdPane, int thirdLayout) {
+        leftTopBounds = base.leftTopBounds;
+        rightBottomBounds = base.rightBottomBounds;
+        visualDividerBounds = base.visualDividerBounds;
+        topTaskPercent = base.topTaskPercent;
+        leftTaskPercent = base.leftTaskPercent;
+        dividerWidthPercent = base.dividerWidthPercent;
+        dividerHeightPercent = base.dividerHeightPercent;
+        snapPosition = base.snapPosition;
+        appsStackedVertically = base.appsStackedVertically;
+        initiatedFromSeascape = base.initiatedFromSeascape;
+        leftTopTaskId = base.leftTopTaskId;
+        rightBottomTaskId = base.rightBottomTaskId;
+        leftTopTaskIds = base.leftTopTaskIds;
+        rightBottomTaskIds = base.rightBottomTaskIds;
+        this.thirdTaskId = thirdTaskId;
+        this.leftTopPaneBounds = new Rect(leftTopPane);
+        this.rightBottomPaneBounds = new Rect(rightBottomPane);
+        this.thirdPaneBounds = new Rect(thirdPane);
+        this.thirdLayout = thirdLayout;
+    }
+
+    public SplitBounds withThird(int taskId, @NonNull Rect leftTopPane,
+            @NonNull Rect rightBottomPane, @NonNull Rect thirdPane, int layout) {
+        return new SplitBounds(this, taskId, leftTopPane, rightBottomPane, thirdPane, layout);
+    }
+
+    /** Whether a third app shares the split, with its place on screen known. */
+    public boolean hasThird() {
+        return thirdTaskId != INVALID_TASK_ID && thirdPaneBounds != null
+                && leftTopPaneBounds != null && rightBottomPaneBounds != null;
     }
 
     public SplitBounds(Rect leftTopBounds, Rect rightBottomBounds, int leftTopTaskId,
@@ -183,6 +234,11 @@ public class SplitBounds implements Parcelable {
         for (int i = 0; i < size; i++) {
             rightBottomTaskIds.add(parcel.readInt());
         }
+        thirdTaskId = parcel.readInt();
+        leftTopPaneBounds = parcel.readTypedObject(Rect.CREATOR);
+        rightBottomPaneBounds = parcel.readTypedObject(Rect.CREATOR);
+        thirdPaneBounds = parcel.readTypedObject(Rect.CREATOR);
+        thirdLayout = parcel.readInt();
     }
 
     @Override
@@ -207,6 +263,11 @@ public class SplitBounds implements Parcelable {
         for (Integer id : rightBottomTaskIds) {
             parcel.writeInt(id); // Write each Integer in the List
         }
+        parcel.writeInt(thirdTaskId);
+        parcel.writeTypedObject(leftTopPaneBounds, flags);
+        parcel.writeTypedObject(rightBottomPaneBounds, flags);
+        parcel.writeTypedObject(thirdPaneBounds, flags);
+        parcel.writeInt(thirdLayout);
     }
 
     @Override
@@ -225,13 +286,18 @@ public class SplitBounds implements Parcelable {
                 && Objects.equals(rightBottomBounds, other.rightBottomBounds)
                 && leftTopTaskIds.equals(other.leftTopTaskIds)
                 && rightBottomTaskIds.equals(other.rightBottomTaskIds)
-                && snapPosition == other.snapPosition;
+                && snapPosition == other.snapPosition
+                && thirdTaskId == other.thirdTaskId
+                && thirdLayout == other.thirdLayout
+                && Objects.equals(leftTopPaneBounds, other.leftTopPaneBounds)
+                && Objects.equals(rightBottomPaneBounds, other.rightBottomPaneBounds)
+                && Objects.equals(thirdPaneBounds, other.thirdPaneBounds);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(leftTopBounds, rightBottomBounds,
-                leftTopTaskId, rightBottomTaskId, leftTopTaskIds, rightBottomTaskIds);
+                leftTopTaskId, rightBottomTaskId, leftTopTaskIds, rightBottomTaskIds, thirdTaskId);
     }
 
     @Override
@@ -242,7 +308,9 @@ public class SplitBounds implements Parcelable {
                 + ", taskIds: " + rightBottomTaskIds +  "\n"
                 + "Divider: " + visualDividerBounds + "\n"
                 + "AppsVertical? " + appsStackedVertically + "\n"
-                + "snapPosition: " + snapPosition;
+                + "snapPosition: " + snapPosition
+                + (thirdTaskId != INVALID_TASK_ID ? "\nThird: " + thirdPaneBounds + " taskId: "
+                        + thirdTaskId + " layout: " + thirdLayout : "");
     }
 
     public static final Creator<SplitBounds> CREATOR = new Creator<SplitBounds>() {

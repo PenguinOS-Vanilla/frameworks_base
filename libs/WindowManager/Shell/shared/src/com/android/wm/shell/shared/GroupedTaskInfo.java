@@ -130,6 +130,13 @@ public class GroupedTaskInfo implements Parcelable {
                 splitBounds, TYPE_SPLIT, /* minimizedFreeformTaskIds = */ null);
     }
 
+    public static GroupedTaskInfo forSplitTasks(@NonNull TaskInfo task1,
+            @NonNull TaskInfo task2, @NonNull TaskInfo task3, @Nullable SplitBounds splitBounds) {
+        return new GroupedTaskInfo(/* deskId = */ -1, /* displayId = */ INVALID_DISPLAY,
+                List.of(task1, task2, task3),
+                splitBounds, TYPE_SPLIT, /* minimizedFreeformTaskIds = */ null);
+    }
+
     /**
      * Create new for a group of freeform tasks that belong to a single desk.
      */

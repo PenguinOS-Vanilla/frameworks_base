@@ -43,7 +43,8 @@ import java.util.Optional;
  * one of the two split areas: {@link #LAYOUT_ROW} is App | App | App, {@link #LAYOUT_ONE_TWO}
  * splits the second area across and {@link #LAYOUT_TWO_ONE} the first.
  */
-final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks {
+final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks,
+        PenguinInnerDivider.Callback {
 
     static final int LAYOUT_ROW = 0;
     static final int LAYOUT_ONE_TWO = 1;
@@ -65,6 +66,9 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
     @Nullable private StageTaskListener mHost;
     private final Rect mHostBounds = new Rect();
     private final Rect mThirdBounds = new Rect();
+    /** The first app's share of the shared area. */
+    private float mCut = 0.5f;
+    private final PenguinInnerDivider mDivider;
 
     PenguinThirdPane(Context context, ShellTaskOrganizer taskOrganizer, int displayId,
             SyncTransactionQueue syncQueue, IconProvider iconProvider,
@@ -74,6 +78,7 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
         mCoordinator = coordinator;
         mStage = new StageTaskListener(context, taskOrganizer, displayId, this, syncQueue,
                 iconProvider, windowDecorViewModel, STAGE_TYPE_C, bubbleController);
+        mDivider = new PenguinInnerDivider(context, this);
     }
 
     boolean isSupported() {
@@ -102,10 +107,32 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
 
     void setLayout(int layout) {
         mLayout = layout;
+        mCut = 0.5f;
+    }
+
+    @Override
+    public void onCutPreview(float cut) {
+        mCut = cut;
+        mCoordinator.previewThirdPane();
+    }
+
+    @Override
+    public void onCutDone(float cut) {
+        mCut = cut;
+        mCoordinator.relayoutThirdPane();
     }
 
     int getTopTaskId() {
         return mStage.getTopVisibleChildTaskId();
+    }
+
+    /** Also while split screen is in the background. */
+    int getRecentsTaskId() {
+        final int visible = getTopTaskId();
+        if (visible != ActivityTaskManager.INVALID_TASK_ID) return visible;
+        final int count = mStage.mChildrenTaskInfo.size();
+        return count > 0 ? mStage.mChildrenTaskInfo.keyAt(count - 1)
+                : ActivityTaskManager.INVALID_TASK_ID;
     }
 
     boolean isRootTaskId(int taskId) {
@@ -153,7 +180,7 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
         }
         final Rect host = new Rect();
         final Rect third = new Rect();
-        final boolean hostTopLeft = computeLayout(mLayout, layout.getTopLeftBounds(),
+        final boolean hostTopLeft = computeLayout(mLayout, mCut, layout.getTopLeftBounds(),
                 layout.getBottomRightBounds(), host, third);
         final StageTaskListener hostStage = hostTopLeft ? topLeft : bottomRight;
         if (mHost != null && mHost != hostStage) {
@@ -190,11 +217,12 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
         if (!isActive()) {
             t.hide(mStage.mRootLeash);
             if (panes != null) panes.hide(t, mStage);
+            mDivider.hide(t);
             return;
         }
         final Rect host = new Rect();
         final Rect third = new Rect();
-        final boolean hostTopLeft = computeLayout(mLayout, layout.getTopLeftBounds(),
+        final boolean hostTopLeft = computeLayout(mLayout, mCut, layout.getTopLeftBounds(),
                 layout.getBottomRightBounds(), host, third);
         final StageTaskListener hostStage = hostTopLeft ? topLeft : bottomRight;
         if (hostStage.mRootLeash != null) {
@@ -208,6 +236,7 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
             panes.position(t, hostStage, host);
             panes.position(t, mStage, third);
         }
+        mDivider.place(t, mCoordinator.getSplitRootLeash(), host, third, mCut);
     }
 
     /** Empty without one. */
@@ -223,6 +252,26 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
     @VisibleForTesting
     static boolean computeLayout(int layout, Rect topLeft, Rect bottomRight, Rect outHost,
             Rect outThird) {
+        return computeLayout(layout, 0.5f, topLeft, bottomRight, outHost, outThird);
+    }
+
+    void paneBounds(SplitLayout layout, Rect outTopLeft, Rect outBottomRight, Rect outThird) {
+        final Rect topLeft = layout.getTopLeftBounds();
+        final Rect bottomRight = layout.getBottomRightBounds();
+        final Rect host = new Rect();
+        if (computeLayout(mLayout, mCut, topLeft, bottomRight, host, outThird)) {
+            outTopLeft.set(host);
+            outBottomRight.set(bottomRight);
+        } else {
+            outTopLeft.set(topLeft);
+            outBottomRight.set(host);
+        }
+    }
+
+    /** {@code cut} is the first app's share of the shared area. */
+    @VisibleForTesting
+    static boolean computeLayout(int layout, float cut, Rect topLeft, Rect bottomRight,
+            Rect outHost, Rect outThird) {
         final boolean leftRight = topLeft.right <= bottomRight.left;
         final int gap = Math.max(0, leftRight ? bottomRight.left - topLeft.right
                 : bottomRight.top - topLeft.bottom);
@@ -233,11 +282,11 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
         outHost.set(area);
         outThird.set(area);
         if (sideBySide) {
-            final int w = (area.width() - gap) / 2;
+            final int w = Math.round((area.width() - gap) * cut);
             outHost.right = area.left + w;
             outThird.left = outHost.right + gap;
         } else {
-            final int h = (area.height() - gap) / 2;
+            final int h = Math.round((area.height() - gap) * cut);
             outHost.bottom = area.top + h;
             outThird.top = outHost.bottom + gap;
         }
@@ -277,6 +326,9 @@ final class PenguinThirdPane implements StageTaskListener.StageListenerCallbacks
     public void onRootTaskVanished() {
         mAttached = false;
         mHost = null;
+        final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        mDivider.release(t);
+        t.apply();
     }
 
     @Override
