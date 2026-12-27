@@ -93,6 +93,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private boolean mBlurRegionSuppressed;
     private float mBlurRegionFade = 1f;
     private float mBlurViewAlpha = 1f;
+    private float mAppearAlpha = 1f;
     // The part of the card inside the stack's clip. A window blur region ignores the clips of the
     // views around it, so without this the frost shows past the stack's edges as it scrolls.
     private int mBlurClipTop = Integer.MIN_VALUE;
@@ -282,11 +283,15 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private void drawBlur(Canvas canvas) {
         // getBounds() is the drawable's own rect, which setBounds() overwrites: keep the full edges.
         final Rect bounds = mBackgroundBlurDrawable.getBounds();
-        final int fullTop = bounds.top;
-        final int fullBottom = bounds.bottom;
+        // The region ignores the view's clip, which the appear animation grows with the card.
+        final Rect appearClip = getClipBounds();
+        final int fullTop = appearClip == null
+                ? bounds.top : Math.max(bounds.top, appearClip.top);
+        final int fullBottom = appearClip == null
+                ? bounds.bottom : Math.min(bounds.bottom, appearClip.bottom);
         final int top = Math.max(fullTop, mBlurClipTop);
         final int bottom = Math.max(top, Math.min(fullBottom, mBlurClipBottom));
-        if (top != fullTop || bottom != fullBottom) {
+        if (top != bounds.top || bottom != bounds.bottom) {
             mBackgroundBlurDrawable.setBounds(bounds.left, top, bounds.right, bottom);
         }
         final boolean cutTop = top > fullTop;
@@ -759,9 +764,25 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
     }
 
+    /** Fades a glass background with the card's content; its region does not inherit view alpha. */
+    public void setAppearAlpha(float alpha) {
+        if (mBackgroundBlurDrawable == null) {
+            alpha = 1f;
+        }
+        if (mAppearAlpha == alpha) {
+            return;
+        }
+        mAppearAlpha = alpha;
+        setAlpha(alpha);
+        if (mBackgroundBlurDrawable != null) {
+            mBackgroundBlurDrawable.setAlpha(blurRegionAlpha());
+            invalidate();
+        }
+    }
+
     private int blurRegionAlpha() {
         return mBlurRegionSuppressed
-                ? 0 : Math.round(mDrawableAlpha * mBlurRegionFade * mBlurViewAlpha);
+                ? 0 : Math.round(mDrawableAlpha * mBlurRegionFade * mBlurViewAlpha * mAppearAlpha);
     }
 
     /**
@@ -860,6 +881,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 + " drawableAlpha=" + mDrawableAlpha
                 + " tint=" + Integer.toHexString(mTintColor)
                 + " viewAlpha=" + mBlurViewAlpha
+                + " appear=" + mAppearAlpha
                 + " region=" + blurRegionAlpha()
                 + " clip=" + mBlurClipTop + ".." + mBlurClipBottom;
     }
