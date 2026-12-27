@@ -10,6 +10,11 @@ fun TransitionBuilder.lockscreenToBouncerGlassTransition(
     toBouncerTransitionViewModel: ToBouncerTransitionViewModel
 ) {
     toBouncerTransition(viewModel = toBouncerTransitionViewModel)
+
+    fractionRange(end = 0.5f) {
+        fade(LockscreenElementKeys.LockIcon)
+        fade(LockscreenElementKeys.StatusBar)
+    }
 }
 
 fun TransitionBuilder.lockscreenToBouncerTransition(

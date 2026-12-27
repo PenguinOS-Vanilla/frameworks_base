@@ -198,7 +198,7 @@ open class BaseContentOverscrollEffect(
                 animationState =
                     animationState.copy(
                         lastFrameTimeNanos = lastFrameTime,
-                        velocity = remaining.toFloat(),
+                        velocity = bounceVelocity(remaining.toFloat()),
                     )
 
                 animationState.animateTo(
@@ -218,7 +218,7 @@ open class BaseContentOverscrollEffect(
                     animatable.animateTo(
                         0f,
                         animationSpec.withVisibilityThreshold(1f),
-                        remaining.toFloat(),
+                        bounceVelocity(remaining.toFloat()),
                     )
                 }
             }
@@ -238,6 +238,11 @@ open class BaseContentOverscrollEffect(
             else -> this
         }
     }
+
+    protected open fun bounceVelocity(velocity: Float): Float = velocity
+
+    protected val isVertical: Boolean
+        get() = lastConverter == VerticalSpaceVectorConverter
 
     protected fun requireConverter(): SpaceVectorConverter {
         return checkNotNull(lastConverter) {

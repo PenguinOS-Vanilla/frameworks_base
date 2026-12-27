@@ -75,6 +75,9 @@ interface QsPanels {
     @Composable fun FooterAction(viewModel: QuickSettingsContainerViewModel) {}
 
     @Composable
+    fun buttonPress(viewModel: QuickSettingsContainerViewModel): (Shape) -> Modifier = { Modifier }
+
+    @Composable
     fun ContentScope.OverlayEditor(viewModel: QuickSettingsContainerViewModel, modifier: Modifier): Boolean
 
     @Composable fun ContentScope.Host(content: @Composable () -> Unit)
@@ -139,7 +142,7 @@ interface QsTileStyle {
 
     @Composable fun Container(shape: Shape, content: @Composable () -> Unit)
 
-    @Composable fun Modifier.containerBehaviour(): Modifier
+    @Composable fun Modifier.containerBehaviour(shape: Shape): Modifier
 
     @Composable fun colorSpec(): AnimationSpec<Color>
 

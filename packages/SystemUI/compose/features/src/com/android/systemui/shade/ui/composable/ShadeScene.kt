@@ -359,7 +359,7 @@ private fun ContentScope.SingleShade(
                     (((verticalOverscrollEffect as? OffsetOverscrollEffect)?.overscrollDistance)
                         ?: 0f)
 
-            OffsetOverscrollEffect.computeOffset(density = this, totalOverscroll)
+            OffsetOverscrollEffect.computeVerticalOffset(density = this, totalOverscroll)
         }
 
         ShadePanelScrim(viewModel.isTransparencyEnabled)
@@ -693,6 +693,8 @@ private fun ContentScope.SplitShade(
                                                 isCustomizing = false,
                                                 customizingAnimationDuration = 0,
                                                 extraAction = { qsContainerViewModel.penguin?.FooterAction(qsContainerViewModel) },
+                                                buttonPress =
+                                                    qsContainerViewModel.penguin?.buttonPress(qsContainerViewModel) ?: { Modifier },
                                                 modifier =
                                                     Modifier.align(Alignment.CenterHorizontally)
                                                         .sysuiResTag("qs_footer_actions"),

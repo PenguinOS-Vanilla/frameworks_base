@@ -472,6 +472,8 @@ private fun ContentScope.QuickSettingsContent(
                 isCustomizing = false,
                 customizingAnimationDuration = 0,
                 extraAction = { viewModel.qsContainerViewModel.penguin?.FooterAction(viewModel.qsContainerViewModel) },
+                buttonPress =
+                    viewModel.qsContainerViewModel.penguin?.buttonPress(viewModel.qsContainerViewModel) ?: { Modifier },
                 modifier =
                     Modifier.align(Alignment.CenterHorizontally)
                         .sysuiResTag("qs_footer_actions")

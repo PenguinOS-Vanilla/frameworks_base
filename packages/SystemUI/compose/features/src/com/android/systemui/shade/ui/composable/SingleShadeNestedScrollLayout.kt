@@ -18,6 +18,7 @@ package com.android.systemui.shade.ui.composable
 import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -28,22 +29,25 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.offset
+import androidx.compose.ui.util.lerp
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.gesture.effect.OffsetOverscrollEffect
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
@@ -52,7 +56,7 @@ import com.android.compose.nestedscroll.PriorityNestedScrollConnection
 import com.android.internal.jank.Cuj.CUJ_NOTIFICATION_SHADE_SCROLL_FLING
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.systemui.notifications.ui.composable.notificationScrimNestedScrollConnection
-import com.android.systemui.qs.shared.style.LocalGlassClipBottom
+import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
 import com.android.systemui.scene.session.ui.composable.SaveableSession
 import com.android.systemui.scene.session.ui.composable.sessionCoroutineScope
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrollState
@@ -174,14 +178,19 @@ fun ContentScope.SingleShadeNestedScrollLayout(
             .collect { shouldCollapse -> if (shouldCollapse) scrimOffset.animateTo(0f) }
     }
     var scrimHeight by remember { mutableIntStateOf(0) }
-    val scrimTop = remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
-    val headerGlassClip =
-        remember(scrimOffset, contentScrollState) {
+    // The glass cards are see-through, so QQS and media fade out under them.
+    val headerAlpha =
+        remember(scrimOffset, overlappableHeaderHeight) {
             {
-                if (scrimOffset.value < 0f || contentScrollState.value > 0) scrimTop.floatValue
-                else Float.POSITIVE_INFINITY
+                val fadeDistance = overlappableHeaderHeight.intValue * HEADER_FADE_FRACTION
+                if (fadeDistance <= 0f) 1f
+                else (1f + scrimOffset.value / fadeDistance).coerceIn(0f, 1f)
             }
         }
+    val isHeaderHidden by remember(headerAlpha) { derivedStateOf { headerAlpha() == 0f } }
+    val shadeGlass = LocalGlassBlurAlpha.current
+    // The glass is a window blur region, which the alpha of the layer doesn't reach.
+    val headerGlass = remember(shadeGlass, headerAlpha) { { shadeGlass() * headerAlpha() } }
     Layout(
         modifier = modifier,
         contents =
@@ -206,14 +215,34 @@ fun ContentScope.SingleShadeNestedScrollLayout(
                     }
                 },
                 {
-                    CompositionLocalProvider(LocalGlassClipBottom provides headerGlassClip) {
-                        mediaAndQqsHeader()
+                    Box(
+                        Modifier.graphicsLayer {
+                            alpha = headerAlpha()
+                            val scale = lerp(HEADER_HIDDEN_SCALE, 1f, alpha)
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            // An offscreen layer would clip the cards at its bounds.
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
+                    ) {
+                        CompositionLocalProvider(LocalGlassBlurAlpha provides headerGlass) {
+                            mediaAndQqsHeader()
+                        }
+                        if (isHeaderHidden) {
+                            // Keeps taps from reaching tiles that can't be seen.
+                            Box(
+                                Modifier.matchParentSize()
+                                    .clickable(interactionSource = null, indication = null) {}
+                                    .semantics { hideFromAccessibility() }
+                            )
+                        }
                     }
                 },
                 {
                     val flingBehavior = ScrollableDefaults.flingBehavior()
                     Box(
-                        Modifier.onPlaced { scrimTop.floatValue = it.positionInWindow().y }
+                        Modifier
                             // When part of the gesture was used to scroll Notifications, don't
                             // allow Scene changes by swipes.
                             .disableSwipesWhenScrolling()
@@ -358,6 +387,9 @@ private fun MeasureScope.applyCutout(
 }
 
 private const val TAG = "FlexiNotifs"
+
+private const val HEADER_FADE_FRACTION = 0.45f
+private const val HEADER_HIDDEN_SCALE = 0.92f
 
 private inline fun debugLog(viewModel: NotificationsPlaceholderViewModel, msg: () -> Any) {
     if (viewModel.isDebugLoggingEnabled) {

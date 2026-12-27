@@ -39,6 +39,11 @@ fun TransitionBuilder.bouncerToLockscreenGlassTransition() {
     spec = tween(durationMillis = DefaultDuration.inWholeMilliseconds.toInt())
 
     fromBouncerTransition()
+
+    fractionRange(start = 0.5f) {
+        fade(LockscreenElementKeys.LockIcon)
+        fade(LockscreenElementKeys.StatusBar)
+    }
 }
 
 private val DefaultDuration = 500.milliseconds

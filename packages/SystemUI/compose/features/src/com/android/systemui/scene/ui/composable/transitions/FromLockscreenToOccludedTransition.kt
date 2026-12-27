@@ -21,6 +21,9 @@ import com.android.compose.animation.Easings
 import com.android.compose.animation.scene.TransitionBuilder
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
 
+/** The fluid clock is drawn outside the elements below and leaves ahead of them. */
+const val LockscreenToOccludedClockFadeEnd = 0.2f
+
 fun TransitionBuilder.lockscreenToOccludedTransition(durationScale: Double = 1.0) {
     spec = tween(durationMillis = 633, easing = Easings.Linear)
 

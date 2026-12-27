@@ -21,6 +21,7 @@ package com.android.systemui.scene.ui.composable
 import android.os.Build
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.LocalOverscrollFactory
+import com.android.compose.gesture.effect.ScrollBounce
 import kotlin.math.abs
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.node.DelegatableNode
@@ -78,6 +79,7 @@ import com.android.systemui.scene.ui.viewmodel.SceneContainerViewModel
 import com.android.systemui.shade.ui.composable.CosShadeGlass
 import com.android.systemui.shade.ui.composable.OverlayShade
 import com.android.systemui.shade.ui.composable.ShadeLaunchFadeEffect
+import com.android.systemui.shade.ui.composable.ShadeLockWallpaperLayer
 import kotlinx.coroutines.CoroutineScope
 import platform.test.motion.compose.values.isRunningMotionTest
 
@@ -295,13 +297,12 @@ private fun InternalSceneContainer(
         }
     }
 
-    // Overlays use the offset overscroll effect when shown on large screens, otherwise they
-    // stretch. All scenes use the OffsetOverscrollEffect.
+    // With the system scroll bounce off, full width overlays stretch instead.
     val offsetOverscrollEffectFactory = rememberOffsetOverscrollEffectFactory()
     val stretchOverscrollEffectFactory = checkNotNull(LocalOverscrollFactory.current)
     val quickSettingsShadeOverscroll = transitionsBuilder.shadeMotion?.quickSettingsShadeOverscroll()
     val overlayEffectFactory =
-        if (isFullWidthShade) {
+        if (isFullWidthShade && !ScrollBounce.enabled) {
             stretchOverscrollEffectFactory
         } else {
             offsetOverscrollEffectFactory
@@ -320,8 +321,10 @@ private fun InternalSceneContainer(
             }
         }
     val verticalQuickSettingsOverscroll =
-        remember(quickSettingsShadeOverscroll) {
-            quickSettingsShadeOverscroll?.let { VerticalOnlyOverscrollFactory(it) }
+        remember(quickSettingsShadeOverscroll, ScrollBounce.enabled) {
+            quickSettingsShadeOverscroll
+                ?.takeUnless { ScrollBounce.enabled }
+                ?.let { VerticalOnlyOverscrollFactory(it) }
         }
 
     Box(
@@ -340,6 +343,7 @@ private fun InternalSceneContainer(
         )
 
         ShadeLaunchFadeEffect(viewModel.isLaunchingActivity)
+        ShadeLockWallpaperLayer(state)
         CosShadeGlass(state)
 
         SceneTransitionLayout(

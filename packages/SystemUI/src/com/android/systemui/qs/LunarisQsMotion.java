@@ -40,6 +40,12 @@ public final class LunarisQsMotion {
         return Math.round(Math.max(180f, Math.min(420f, duration)));
     }
 
+    /** The settle curve reaching its end still moving at {@code finalSlope}. */
+    public static float settleInterpolation(float fraction, float initialSlope, float finalSlope) {
+        float t = clamp(fraction);
+        return settleInterpolation(t, initialSlope) - finalSlope * t * t * (1f - t);
+    }
+
     public static float settleInterpolation(float fraction, float initialSlope) {
         float t = clamp(fraction);
         float slope = Math.max(0f, Math.min(3f, initialSlope));

@@ -123,6 +123,7 @@ import com.android.systemui.qs.ui.viewmodel.QuickSettingsShadeOverlayActionsView
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsShadeOverlayContentViewModel
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.composable.LocalSceneContainerPreloadedResources
 import com.android.systemui.scene.ui.composable.Overlay
 import com.android.systemui.shade.ui.composable.ChipHighlightModel
@@ -230,11 +231,21 @@ constructor(
                         CosShadeSwitch
                 }
             }
+        // Cutting the panel out of the cross-fading cards would leave their edges behind.
+        val crossFadingWithLockscreen by
+            remember(layoutState) {
+                derivedStateOf {
+                    layoutState.isTransitioningBetween(
+                        Overlays.QuickSettingsShade,
+                        Scenes.Lockscreen,
+                    )
+                }
+            }
         var panelShape by remember { mutableStateOf<ShadeScrimShape?>(null) }
         // The shape changes every frame the panel moves; reading it in composition would
         // recompose the whole overlay each frame, so follow it in a flow instead.
         LaunchedEffect(contentViewModel) {
-            snapshotFlow { panelShape.takeUnless { cosSwitching } }
+            snapshotFlow { panelShape.takeUnless { cosSwitching || crossFadingWithLockscreen } }
                 .collect { contentViewModel.onPanelShapeInWindowChanged(it) }
         }
 

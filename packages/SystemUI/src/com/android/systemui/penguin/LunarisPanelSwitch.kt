@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import android.content.res.Resources
 import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.VectorizedFiniteAnimationSpec
@@ -26,24 +25,27 @@ import androidx.compose.ui.modifier.modifierLocalOf
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.unit.Constraints
+import com.android.compose.gesture.effect.ScrollBounce
 import com.android.systemui.qs.LunarisQsMotion
 import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.exp
+import kotlin.math.sqrt
 
 /*
  * Lunaris' Quick Settings <-> notifications panel switch (LunarisQsPanelSwipeController,
  * LunarisQsMotion), taken 1:1 onto the dual shade's overlay switch:
  *  - progress p runs from the notifications (0) to Quick Settings (1);
- *  - each panel slides a full width and fades with smoothstep(p);
- *  - every row also bows sideways by its depth on screen, W * 0.22 * depth * 4p(1 - p);
+ *  - each panel slides a full width, side by side like pages;
+ *  - every row chases its panel on a spring, later the further it is from the finger, as in
+ *    ColorOS (CosSwitchMotion);
  *  - on release the switch settles in 180-420 ms, carrying the finger's speed into the curve.
+ * Unlike Lunaris it does not stop dead at the end: it arrives still moving, and the panel gives a
+ * little past its place and springs back ([SwitchRebound]).
  */
 
-/** Alpha of a panel at [progress] of the switch it is [leaving] or switching to. */
 fun lunarisSwitchAlpha(leaving: Boolean, progress: Float): Float =
     LunarisQsMotion.panelSwipeAlpha(progress).let { if (leaving) 1f - it else it }
-
-/** Lunaris' smoothstep fade as a transition easing. */
-val LunarisSwitchEasing = Easing { LunarisQsMotion.panelSwipeAlpha(it) }
 
 /**
  * Lunaris' release of a panel switch (LunarisQsPanelSwipeController.settle) as an animation spec:
@@ -86,8 +88,19 @@ private class Settle(private val fullDistance: () -> Float) :
         val duration = durationMs(from, to, velocity)
         if (duration == 0L) return to
         val fraction = (playTimeNanos / 1_000_000f / duration).coerceIn(0f, 1f)
+        val distance = abs(to - from)
+        val arrival =
+            (SwitchRebound.velocity(
+                    Resources.getSystem().displayMetrics.density,
+                    abs(velocity),
+                ) * duration / (1000f * distance))
+                .coerceAtMost(MAX_ARRIVAL_SLOPE)
         val eased =
-            LunarisQsMotion.settleInterpolation(fraction, slope(from, to, velocity, duration))
+            LunarisQsMotion.settleInterpolation(
+                fraction,
+                slope(from, to, velocity, duration),
+                arrival,
+            )
         return from + (to - from) * eased
     }
 
@@ -126,25 +139,52 @@ private class Settle(private val fullDistance: () -> Float) :
     ): Long = durationMs(initialValue.value, targetValue.value, initialVelocity.value) * 1_000_000L
 }
 
+// Steeper than this, a short settle would dip back before its end.
+private const val MAX_ARRIVAL_SLOPE = 2f
+
 /**
- * The state of a running panel switch, for the rows that bow with it. [progress] is -1 when no
- * switch runs; otherwise it goes from the notifications (0) to Quick Settings (1). [fromQs] is
- * whether the switch started on Quick Settings, which sets the side the rows bow towards.
+ * The give of a panel at the end of a switch: how fast it arrives, and the spring it lands on, which
+ * is the system scroll bounce.
+ */
+object SwitchRebound {
+    private const val REACH_DP = 8f
+    private const val MAX_REACH_DP = 17f
+    private const val MAX_REACH_SPEED_DP = 2500f
+
+    val spring
+        get() = ScrollBounce.spring
+
+    /** In pixels per second. */
+    fun velocity(density: Float, speed: Float): Float {
+        val flick = (speed / (MAX_REACH_SPEED_DP * density)).coerceIn(0f, 1f)
+        val reach = REACH_DP + (MAX_REACH_DP - REACH_DP) * flick
+        val damping = ScrollBounce.damping.coerceAtMost(0.99f)
+        val damped = sqrt(1f - damping * damping)
+        val peak = exp(-damping / damped * acos(damping))
+        return reach * density * sqrt(ScrollBounce.stiffness) / peak
+    }
+}
+
+/**
+ * The state of a running panel switch, for the rows that trail it. [moving] lasts until the rows
+ * have come to rest; [rowOffset] is where the row at a height in the root is, from its panel.
  */
 @Stable
 class LunarisSwitchArc(
-    val progress: () -> Float,
-    val fromQs: () -> Boolean,
+    val moving: () -> Boolean,
     val width: () -> Float,
-    val rootHeight: () -> Float,
+    val rowOffset: SwitchRowOffsets,
 )
+
+fun interface SwitchRowOffsets {
+    fun at(y: Float): Float
+}
 
 val LocalLunarisSwitchArc = staticCompositionLocalOf<LunarisSwitchArc?> { null }
 
 /**
- * Bows this row sideways with a running panel switch, by its depth on screen, as Lunaris does for
- * every notification row and Quick Settings row (LunarisQsMotion.panelRowOffset). A row inside a
- * row that already bows stays put relative to it, so nested blocks move once.
+ * Lets this row trail a running panel switch by its height on screen. A row inside a row that
+ * already trails stays put relative to it, so nested blocks move once.
  */
 fun Modifier.lunarisSwitchRow(arc: LunarisSwitchArc?): Modifier =
     if (arc == null) this else this then LunarisSwitchRowElement(arc)
@@ -176,30 +216,24 @@ private class LunarisSwitchRowNode(var arc: LunarisSwitchArc) :
                 return@layout
             }
             // Placed, not drawn, at the offset: glass blur regions follow the row's position.
-            val progress = arc.progress()
             val x =
-                if (progress < 0f) {
-                    0f
-                } else {
-                    val top = coordinates?.positionInRoot()?.y ?: 0f
-                    val depth = top / arc.rootHeight().coerceAtLeast(1f)
-                    LunarisQsMotion.panelRowOffset(progress, arc.fromQs(), depth, arc.width())
-                }
+                if (!arc.moving()) 0f
+                else arc.rowOffset.at(coordinates?.positionInRoot()?.y ?: 0f)
             placeable.place(Math.round(x), 0)
         }
     }
 }
 
 /**
- * Lunaris' qsPanelSwipeOverflow: while the panels switch, how far rows may bow past the
- * containers that would clip them (a quarter of the panel width, past the 0.22 W bow).
+ * Lunaris' qsPanelSwipeOverflow: while the panels switch, how far rows may trail past the
+ * containers that would clip them.
  */
 @androidx.compose.runtime.Composable
 fun lunarisSwipeOverflow(): androidx.compose.ui.unit.Dp {
     val arc = LocalLunarisSwitchArc.current ?: return androidx.compose.ui.unit.Dp(0f)
     val swiping by
         androidx.compose.runtime.remember(arc) {
-            androidx.compose.runtime.derivedStateOf { arc.progress() >= 0f }
+            androidx.compose.runtime.derivedStateOf { arc.moving() }
         }
     return if (swiping) {
         with(androidx.compose.ui.platform.LocalDensity.current) { (arc.width() * 0.25f).toDp() }

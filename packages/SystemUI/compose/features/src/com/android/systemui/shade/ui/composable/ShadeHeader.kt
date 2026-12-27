@@ -20,6 +20,7 @@ package com.android.systemui.shade.ui.composable
 import android.widget.TextView
 import android.content.res.Configuration
 import android.content.res.Configuration.ORIENTATION_PORTRAIT
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.annotation.ColorInt
 import androidx.annotation.VisibleForTesting
@@ -60,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,6 +115,8 @@ import com.android.systemui.common.ui.compose.windowinsets.LocalScreenCornerRadi
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.kairos.util.nameTag
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.penguin.RelayoutFrame
+import com.android.systemui.penguin.forceLayoutTree
 import com.android.systemui.privacy.AbstractOngoingPrivacyChip
 import com.android.systemui.qs.shared.style.liquidGlassOn
 import com.android.systemui.privacy.OngoingPrivacyChip
@@ -741,7 +745,7 @@ private fun ContentScope.ShadeStatusRowContent(
     batteryTextColor: Color?,
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        ShadeCarrierGroup(viewModel = viewModel)
+        ShadeCarrierGroup(viewModel = viewModel, shown = isAlwaysComposedContentVisible())
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             // The carrier group already shows each SIM's bars; don't repeat them here.
             StatusIcons(
@@ -981,13 +985,32 @@ private fun BatteryInfo(
     )
 }
 
+/**
+ * Lays a hosted view out again when its panel is shown: views measured but never placed drop their
+ * children's layout requests.
+ */
+@Composable
+private fun RelayoutWhenShown(shown: Boolean, view: () -> View?) {
+    LaunchedEffect(shown) {
+        if (!shown) return@LaunchedEffect
+        // The panel is placed in this frame, which clears the stale marks.
+        withFrameNanos {}
+        val hosted = view() ?: return@LaunchedEffect
+        hosted.forceLayoutTree()
+        (hosted.parent as? View)?.requestLayout()
+    }
+}
+
 @Composable
 private fun CarrierTextWithSubscriptionId(
     viewModel: ShadeHeaderViewModel,
     subId: Int,
     textColor: Color,
     inverseTextColor: Color,
+    shown: Boolean,
 ) {
+    val hosted = remember { arrayOfNulls<View>(1) }
+    RelayoutWhenShown(shown) { hosted[0] }
     AndroidView(
         factory = { context ->
             ModernShadeCarrierGroupMobileView.constructAndBind(
@@ -1000,9 +1023,14 @@ private fun CarrierTextWithSubscriptionId(
                             .viewModelForSub(subId, StatusBarLocation.SHADE_CARRIER_GROUP)
                             as ShadeCarrierGroupMobileIconViewModel),
                 )
-                .also { it.setOnClickListener { viewModel.onShadeCarrierGroupClicked() } }
+                .also {
+                    it.setOnClickListener { viewModel.onShadeCarrierGroupClicked() }
+                    hosted[0] = it
+                }
+                .let { RelayoutFrame(it) }
         },
-        update = { view ->
+        update = { frame ->
+            val view = frame.view
             view.setStyleAndTint(
                 R.style.TextAppearance_QS_Status,
                 textColor.toArgb(),
@@ -1031,7 +1059,11 @@ private fun CarrierTextNoSubscriptionId(viewModel: ShadeHeaderViewModel) {
 }
 
 @Composable
-private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifier = Modifier) {
+private fun ShadeCarrierGroup(
+    viewModel: ShadeHeaderViewModel,
+    modifier: Modifier = Modifier,
+    shown: Boolean = true,
+) {
     if (StatusBarMobileIconKairos.isEnabled) {
         ShadeCarrierGroupKairos(viewModel, modifier)
         return
@@ -1046,7 +1078,13 @@ private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifie
             CarrierTextNoSubscriptionId(viewModel)
         } else {
             for (subId in mobileSubIds) {
-                CarrierTextWithSubscriptionId(viewModel, subId, textColor, inverseTextColor)
+                CarrierTextWithSubscriptionId(
+                    viewModel,
+                    subId,
+                    textColor,
+                    inverseTextColor,
+                    shown,
+                )
             }
         }
     }
@@ -1107,6 +1145,7 @@ private fun ContentScope.StatusIcons(
         )
     } else {
         val isTransitioning = layoutState.isTransitioningBetween(Scenes.Shade, Scenes.QuickSettings)
+        RelayoutWhenShown(isAlwaysComposedContentVisible()) { iconContainer }
 
         SystemStatusIconsLegacy(
             iconContainer = iconContainer,

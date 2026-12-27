@@ -16,11 +16,10 @@
 
 package com.android.compose.gesture.effect
 
+import android.content.res.Resources
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.OverscrollFactory
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,9 +39,8 @@ import kotlinx.coroutines.CoroutineScope
 
 /** Returns a [remember]ed [OffsetOverscrollEffect]. */
 @Composable
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun rememberOffsetOverscrollEffect(
-    animationSpec: AnimationSpec<Float> = MaterialTheme.motionScheme.slowSpatialSpec(),
+    animationSpec: AnimationSpec<Float> = scrollBounceSpec(),
     maxDistance: Dp = DefaultMaxDistance,
 ): OffsetOverscrollEffect {
     val animationScope = rememberCoroutineScope()
@@ -52,9 +50,8 @@ fun rememberOffsetOverscrollEffect(
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun rememberOffsetOverscrollEffectFactory(
-    animationSpec: AnimationSpec<Float> = MaterialTheme.motionScheme.slowSpatialSpec()
+    animationSpec: AnimationSpec<Float> = scrollBounceSpec()
 ): OverscrollFactory {
     val animationScope = rememberCoroutineScope()
     return remember(animationScope, animationSpec) {
@@ -78,8 +75,18 @@ data class OffsetOverscrollEffectFactory(
 class OffsetOverscrollEffect(
     animationScope: CoroutineScope,
     animationSpec: AnimationSpec<Float>,
-    maxDistance: Dp = DefaultMaxDistance,
+    private val maxDistance: Dp = DefaultMaxDistance,
 ) : BaseContentOverscrollEffect(animationScope, animationSpec) {
+    override fun bounceVelocity(velocity: Float): Float =
+        if (ScrollBounce.enabled && bouncesLikeLists) {
+            ScrollBounce.flingVelocity(velocity, screenHeight())
+        } else {
+            velocity
+        }
+
+    private val bouncesLikeLists: Boolean
+        get() = isVertical && maxDistance == DefaultMaxDistance
+
     override val node: DelegatableNode =
         object : Modifier.Node(), LayoutModifierNode {
             override fun MeasureScope.measure(
@@ -89,7 +96,11 @@ class OffsetOverscrollEffect(
                 val placeable = measurable.measure(constraints)
                 return layout(placeable.width, placeable.height) {
                     val offsetPx =
-                        computeOffset(density = this@measure, overscrollDistance, maxDistance)
+                        if (bouncesLikeLists) {
+                            computeVerticalOffset(density = this@measure, overscrollDistance)
+                        } else {
+                            computeOffset(density = this@measure, overscrollDistance, maxDistance)
+                        }
                     if (offsetPx != 0) {
                         placeable.placeWithLayer(
                             with(requireConverter()) { offsetPx.toIntOffset() }
@@ -104,6 +115,16 @@ class OffsetOverscrollEffect(
     companion object {
         val DefaultMaxDistance = 400.dp
         val ShortMaxDistance = 50.dp
+
+        private fun screenHeight() =
+            Resources.getSystem().displayMetrics.heightPixels.toFloat()
+
+        fun computeVerticalOffset(density: Density, overscrollDistance: Float): Int =
+            if (ScrollBounce.enabled) {
+                ScrollBounce.offset(overscrollDistance, screenHeight()).roundToInt()
+            } else {
+                computeOffset(density, overscrollDistance)
+            }
 
         fun computeOffset(
             density: Density,

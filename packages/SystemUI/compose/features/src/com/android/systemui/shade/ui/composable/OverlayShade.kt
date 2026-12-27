@@ -18,7 +18,6 @@ package com.android.systemui.shade.ui.composable
 
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import android.annotation.SuppressLint
 import android.content.res.Configuration
 import androidx.compose.foundation.clickable
@@ -78,6 +77,7 @@ import com.android.mechanics.compose.modifier.motionDriver
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.CosShadeSwitch
 import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.lunarisSwitchRow
 import com.android.systemui.penguin.LunarisSwitchArc
 import com.android.systemui.penguin.rememberCosFeature
 import com.android.systemui.qs.shared.style.glassBlurRegion
@@ -90,8 +90,10 @@ import com.android.systemui.shade.ui.ShadeColors.shadePanelScrimBehind
 import com.android.systemui.shade.ui.composable.OverlayShade.Colors
 import com.android.systemui.shade.ui.composable.OverlayShade.Dimensions
 import com.android.systemui.shade.ui.composable.OverlayShade.rememberShadeExpansionMotion
+import kotlin.math.abs
 import kotlin.math.min
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.launch
 
 /** Renders a lightweight shade UI container, as an overlay. */
 @Composable
@@ -129,7 +131,6 @@ fun ContentScope.OverlayShade(
 
     val switchMotion = remember { CosSwitchMotion() }
     val tabletSwitch = isTabletPanelSwitch()
-    LaunchedEffect(switchMotion) { switchMotion.drive() }
     val layoutDirection = LocalLayoutDirection.current
     var width by remember { mutableIntStateOf(0) }
     var windowTop by remember { mutableFloatStateOf(0f) }
@@ -145,29 +146,41 @@ fun ContentScope.OverlayShade(
             if (cornerBackdrop) com.android.systemui.penguin.CornerGlass.release()
         }
     }
-    // Lunaris bows every Quick Settings row by its depth while the panels switch.
     val rootView = androidx.compose.ui.platform.LocalView.current
+    val rowHeight = with(LocalDensity.current) { SwitchRowHeight.toPx() }
+    LaunchedEffect(switchMotion, rootView, rowHeight) {
+        switchMotion.drive({ rootView.rootView.height.toFloat() }, rowHeight)
+    }
     val lunarisArc =
-        remember(layoutState, tabletSwitch, rootView) {
-            fun switch(): TransitionState.Transition.ReplaceOverlay? =
-                (layoutState.currentTransition as? TransitionState.Transition.ReplaceOverlay)
-                    ?.takeIf { it.key == CosShadeSwitch && !tabletSwitch }
+        remember(switchMotion) {
             LunarisSwitchArc(
-                progress = {
-                    switch()?.let {
-                        val p = it.progress.coerceIn(0f, 1f)
-                        if (it.fromContent == Overlays.NotificationsShade) p else 1f - p
-                    } ?: -1f
-                },
-                fromQs = { switch()?.fromContent == Overlays.QuickSettingsShade },
+                moving = { switchMotion.moving },
                 width = { width.toFloat() },
-                rootHeight = { rootView.rootView.height.toFloat() },
+                rowOffset = switchMotion.rows,
             )
         }
+    val side =
+        (if (contentKey == Overlays.NotificationsShade) -1f else 1f) *
+            (if (layoutDirection == LayoutDirection.Rtl) -1f else 1f)
+    remember(switchMotion, layoutState, contentKey, side, tabletSwitch) {
+        // A panel composed for the switch has no width yet: it fills the window.
+        switchMotion.starting = {
+            (layoutState.currentTransition as? TransitionState.Transition.ReplaceOverlay)
+                ?.takeIf { it.key == CosShadeSwitch && !tabletSwitch }
+                ?.let {
+                    val shown =
+                        if (contentKey == it.fromContent) it.progress else 1f - it.progress
+                    side * (if (width > 0) width else rootView.rootView.width) * shown
+                }
+        }
+    }
     LaunchedEffect(layoutState, contentKey, layoutDirection, tabletSwitch) {
-        val side =
-            (if (contentKey == Overlays.NotificationsShade) -1f else 1f) *
-                (if (layoutDirection == LayoutDirection.Rtl) -1f else 1f)
+        var lastOffset = 0f
+        var lastNanos = 0L
+        var speed = 0f
+        var previousSpeed = 0f
+        var settling = false
+        var rebound: kotlinx.coroutines.Job? = null
         snapshotFlow {
                 val transition =
                     layoutState.currentTransition as? TransitionState.Transition.ReplaceOverlay
@@ -188,14 +201,58 @@ fun ContentScope.OverlayShade(
                 }
             }
             .onCompletion {
-                switchMotion.active = false
-                switchMotion.offset = 0f
-                switchMotion.dragging = false
+                switchMotion.follow(offset = null, dragging = false)
+                switchMotion.rebound = 0f
             }
             .collect { state ->
-                switchMotion.active = state != null
-                switchMotion.offset = state?.first ?: 0f
-                switchMotion.dragging = state?.second ?: false
+                val now = System.nanoTime()
+                // An interrupted opening keeps the switch running after the panel has settled.
+                val arrived =
+                    state == null ||
+                        !state.second &&
+                            abs(state.first) < ARRIVED_PX &&
+                            abs(lastOffset) >= ARRIVED_PX
+                if (state != null) {
+                    if (settling && now > lastNanos) {
+                        previousSpeed = speed
+                        speed = (state.first - lastOffset) * 1e9f / (now - lastNanos)
+                    }
+                    settling = !state.second
+                    lastOffset = state.first
+                    lastNanos = now
+                }
+                if (arrived && settling) {
+                    settling = false
+                    val limit =
+                        com.android.systemui.penguin.SwitchRebound.velocity(
+                            rootView.resources.displayMetrics.density,
+                            speed = Float.MAX_VALUE,
+                        )
+                    val last = if (abs(previousSpeed) > abs(speed)) previousSpeed else speed
+                    val arrival = last.coerceIn(-limit, limit)
+                    speed = 0f
+                    previousSpeed = 0f
+                    if (contentKey in layoutState.currentOverlays && arrival != 0f) {
+                        rebound?.cancel()
+                        // The spring only moves from its second frame on.
+                        switchMotion.rebound += arrival * REBOUND_LEAD_SECONDS
+                        rebound = launch {
+                            androidx.compose.animation.core.animate(
+                                initialValue = switchMotion.rebound,
+                                targetValue = 0f,
+                                initialVelocity = arrival,
+                                animationSpec = com.android.systemui.penguin.SwitchRebound.spring,
+                            ) { value, _ ->
+                                switchMotion.rebound = value
+                            }
+                        }
+                    }
+                }
+                switchMotion.follow(
+                    state?.first,
+                    dragging = state?.second ?: false,
+                    away = if (state != null && width > 0) abs(state.first) / width else 0f,
+                )
             }
     }
     Box(
@@ -210,7 +267,7 @@ fun ContentScope.OverlayShade(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.type == PointerEventType.Press) {
                             event.changes.firstOrNull()?.let {
-                                switchMotion.fingerY = windowTop + it.position.y
+                                CosSwitchMotion.fingerY = windowTop + it.position.y
                             }
                         }
                     }
@@ -245,6 +302,7 @@ fun ContentScope.OverlayShade(
                         isFullWidth,
                         if (spanWide) Alignment.CenterHorizontally else alignmentOnWideScreens,
                         statusBarHeightPx,
+                        panelWidth,
                     ),
             contentAlignment = panelAlignment,
         ) {
@@ -334,8 +392,7 @@ private fun ContentScope.Panel(
     header: (@Composable () -> Unit)?,
     content: @Composable () -> Unit,
 ) {
-    // Lunaris' panel switch: the shade background stays where it is and only fades, while the
-    // panel's content slides and fades over it, so no panel edge crosses the screen and rows
+    // The shade background only fades while the panel's content slides over it.
     // bowing past the panel are not cut.
     val switchMotion = LocalCosSwitchMotion.current
     val switching = switchMotion?.active == true
@@ -347,7 +404,13 @@ private fun ContentScope.Panel(
         } else {
             1f
         }
-    val color = if (cosPanel) solidTone else Colors.panelBackground(enableTransparency)
+    val color =
+        when {
+            // The lock wallpaper behind the shade stays clear, see ShadeLockWallpaperLayer.
+            rememberShadeLockWallpaper() -> Color.Transparent
+            cosPanel -> solidTone
+            else -> Colors.panelBackground(enableTransparency)
+        }
     val background =
         if (color.alpha == 0f) Modifier
         else
@@ -379,33 +442,23 @@ private fun ContentScope.Panel(
     ) {
         Column(
             Modifier.offset {
-                    val motion = switchMotion
                     androidx.compose.ui.unit.IntOffset(
-                        if (motion != null && motion.active) Math.round(motion.offset) else 0,
+                        Math.round(switchMotion?.position ?: 0f),
                         0,
                     )
                 }
-                .graphicsLayer {
-                    // Alpha per draw call, not through an offscreen buffer the size of the
-                    // panel: that buffer cut rows bowing past the panel's content.
-                    compositingStrategy =
-                        androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                    val motion = switchMotion
-                    alpha =
-                        if (motion != null && motion.active && size.width > 0f) {
-                            val moved =
-                                (kotlin.math.abs(motion.offset) / size.width).coerceIn(0f, 1f)
-                            1f - com.android.systemui.qs.LunarisQsMotion.panelSwipeAlpha(moved)
-                        } else {
-                            1f
-                        }
-                }
         ) {
-            header?.invoke()
+            header?.let {
+                Box(Modifier.lunarisSwitchRow(LocalLunarisSwitchArc.current)) { it() }
+            }
             content()
         }
     }
 }
+
+private const val ARRIVED_PX = 0.5f
+private const val REBOUND_LEAD_SECONDS = 0.008f
+private val SwitchRowHeight = 88.dp
 
 /** Tablets switch between their side-by-side COS panels by fading instead of sliding. */
 @Composable
@@ -431,12 +484,19 @@ private fun Modifier.panelContainerPadding(
     isFullWidthPanel: Boolean,
     alignment: Alignment.Horizontal,
     statusBarHeightPx: Int,
+    panelWidth: Dp?,
 ): Modifier {
     if (isFullWidthPanel) {
         return this
     }
-    // On wide screens, the shade panel width is limited to half the screen width.
-    val halfScreenWidth = getHalfScreenWidth()
+    // Half the screen on wide screens, unless the panel asks for more.
+    val edge = Dimensions.PanelPaddingHorizontal
+    val halfScreenWidth =
+        if (panelWidth == null) getHalfScreenWidth()
+        else {
+            minOf(getHalfScreenWidth(), getHalfScreenWidth() * 2 - edge - panelWidth)
+                .coerceAtLeast(edge)
+        }
     val (startPadding, endPadding) =
         when (alignment) {
             Alignment.Start -> Dimensions.PanelPaddingHorizontal to halfScreenWidth

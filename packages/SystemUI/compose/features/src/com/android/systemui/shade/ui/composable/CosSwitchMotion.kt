@@ -5,115 +5,154 @@
 
 package com.android.systemui.shade.ui.composable
 
+import androidx.compose.runtime.mutableLongStateOf
 import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.SwitchRowOffsets
 import com.android.systemui.penguin.lunarisSwitchRow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
 import kotlinx.coroutines.flow.first
 
+/** The sideways motion of a shade panel and its rows, which chase it on springs like in ColorOS. */
 class CosSwitchMotion {
     var offset by mutableFloatStateOf(0f)
+        private set
+
     var active by mutableStateOf(false)
+        private set
+
+    private var away = 0f
+
+    /** The offset of a switch that has begun but is not [active] yet, or null. */
+    var starting: () -> Float? = { null }
+
+    /** Valid from the first frame of a switch, before [offset] follows it. */
+    val position: Float
+        get() = (if (active) offset else starting() ?: 0f) + rebound
+
+    /** How far the panel gives past its place after it arrives, in pixels. */
+    var rebound by mutableFloatStateOf(0f)
     var dragging by mutableStateOf(false)
-    var fingerY by mutableFloatStateOf(0f)
+        private set
 
-    internal class Row {
-        var centerY = 0f
-        var rowsFromFinger = 0
+    var moving by mutableStateOf(false)
+        private set
+
+    var frame by mutableLongStateOf(0L)
+        private set
+
+    private class Band {
+        var position = 0f
         var velocity = 0f
-        var lag by mutableFloatStateOf(0f)
     }
 
-    internal val rows = LinkedHashSet<Row>()
+    private val bands = Array(BANDS) { Band() }
+    private var height = 1f
+    private var rowHeight = 1f
 
-    internal fun add(row: Row) {
-        row.lag = offset
-        rows += row
+    private val target: Float
+        get() = offset + rebound
+
+    val rows = SwitchRowOffsets { y ->
+        frame
+        if (!moving) return@SwitchRowOffsets 0f
+        val at = (y / height * BANDS - 0.5f).coerceIn(0f, BANDS - 1f)
+        val low = at.toInt()
+        val high = min(low + 1, BANDS - 1)
+        val position =
+            bands[low].position + (bands[high].position - bands[low].position) * (at - low)
+        // Rows still trailing when the panel hides would vanish over the other one.
+        (position - target) * (1f - away)
     }
 
-    suspend fun drive() {
+    suspend fun drive(rootHeight: () -> Float, rowHeight: Float) {
+        this.rowHeight = rowHeight.coerceAtLeast(1f)
         while (true) {
-            snapshotFlow { active }.first { it }
-            measureRows()
-            for (row in rows) {
-                row.lag = offset
-                row.velocity = 0f
-            }
-            var last = withFrameNanos { it }
-            while (active) {
-                withFrameNanos { now ->
-                    var dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f)
-                    last = now
-                    val target = offset
-                    val drag = dragging
-                    while (dt > 0f) {
-                        val step = min(dt, 1f / 240f)
-                        for (row in rows) step(row, target, drag, step)
-                        dt -= step
+            snapshotFlow { active || rebound != 0f }.first { it }
+            height = rootHeight().coerceAtLeast(1f)
+            alignRows()
+            moving = true
+            try {
+                var last = withFrameNanos { it }
+                while (active || rebound != 0f || !settled()) {
+                    withFrameNanos { now ->
+                        var dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f)
+                        last = now
+                        while (dt > 0f) {
+                            val step = min(dt, 1f / 480f)
+                            bands.forEachIndexed { i, band -> step(band, i, step) }
+                            dt -= step
+                        }
+                        frame = now
                     }
                 }
+            } finally {
+                moving = false
             }
-            for (row in rows) row.lag = offset
         }
     }
 
-    private fun measureRows() {
-        val bands = rows.map { (it.centerY / ROW_BUCKET_PX).toInt() }.distinct().sorted()
-        val finger =
-            bands.minByOrNull { abs(it * ROW_BUCKET_PX + ROW_BUCKET_PX / 2 - fingerY) } ?: 0
-        val fingerIndex = bands.indexOf(finger)
-        for (row in rows) {
-            row.rowsFromFinger =
-                abs(bands.indexOf((row.centerY / ROW_BUCKET_PX).toInt()) - fingerIndex)
+    /** A null [offset] puts the panel at rest. */
+    fun follow(offset: Float?, dragging: Boolean, away: Float = 0f) {
+        val moved = (offset ?: 0f) - this.offset
+        val jumped = active != (offset != null) && abs(moved) > rowHeight
+        active = offset != null
+        this.offset = offset ?: 0f
+        this.dragging = dragging
+        this.away = away.coerceIn(0f, 1f)
+        // A panel composed off screen jumps between its place and the edge; don't chase that.
+        if (jumped) alignRows()
+    }
+
+    private fun alignRows() {
+        for (band in bands) {
+            band.position = target
+            band.velocity = 0f
         }
     }
 
-    private fun step(row: Row, target: Float, drag: Boolean, dt: Float) {
+    private fun settled() =
+        bands.all { abs(it.position - target) < 0.5f && abs(it.velocity) < SETTLED_SPEED }
+
+    private fun step(band: Band, index: Int, dt: Float) {
+        val center = (index + 0.5f) / BANDS * height
+        val rowsAway = abs(center - fingerY) / rowHeight
         val response =
-            if (drag) min(DRAG_RESPONSE + DRAG_STEP * row.rowsFromFinger, MAX_RESPONSE)
-            else min(RELEASE_RESPONSE + RELEASE_STEP * row.rowsFromFinger, MAX_RESPONSE)
-        val bounce = if (drag) DRAG_BOUNCE else RELEASE_BOUNCE
+            if (dragging) min(DRAG_RESPONSE + ROW_RESPONSE * rowsAway, MAX_RESPONSE)
+            else min(RELEASE_RESPONSE + ROW_RESPONSE * rowsAway, MAX_RESPONSE)
         val omega = (2 * PI / response).toFloat()
-        val damping = 2f * (1f - bounce) * omega
-        val accel = -omega * omega * (row.lag - target) - damping * row.velocity
-        row.velocity += accel * dt
-        row.lag += row.velocity * dt
+        val pull = -omega * omega * (band.position - target) - 2f * DAMPING * omega * band.velocity
+        band.velocity += pull * dt
+        band.position += band.velocity * dt
     }
 
-    private companion object {
-        const val ROW_BUCKET_PX = 48f
-        const val DRAG_RESPONSE = 0.2f
-        const val DRAG_STEP = 0.02f
-        const val DRAG_BOUNCE = 0.25f
-        const val RELEASE_RESPONSE = 0.28f
-        const val RELEASE_STEP = 0.01f
-        const val RELEASE_BOUNCE = 0.1f
-        const val MAX_RESPONSE = 0.4f
+    companion object {
+        /** Height of the last touch, shared: the panel switched to never sees the finger. */
+        var fingerY = 0f
+
+        private const val BANDS = 24
+        private const val SETTLED_SPEED = 20f
+        // The row under the finger stays with it; ColorOS' rows trail by 5 ms more each.
+        private const val DRAG_RESPONSE = 0.06f
+        private const val RELEASE_RESPONSE = 0.12f
+        private const val ROW_RESPONSE = 0.02f
+        private const val MAX_RESPONSE = 0.3f
+        private const val DAMPING = 0.75f
     }
 }
 
 val LocalCosSwitchMotion = staticCompositionLocalOf<CosSwitchMotion?> { null }
 
-private val MaxRowTrail = 16.dp
-
 @Composable
 fun Modifier.cosSwitchRow(): Modifier =
-    // Lunaris' panel switch: each row bows sideways by its depth on screen.
     this.lunarisSwitchRow(LocalLunarisSwitchArc.current)
