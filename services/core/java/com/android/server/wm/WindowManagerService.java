@@ -7993,12 +7993,36 @@ public class WindowManagerService extends IWindowManager.Stub
     private static final int[][] LIQUID_GLASS_LOOK_RANGES = {
             {100, 0, 200}, {0, -100, 100}, {100, 0, 200}, {1, 0, 1}};
 
+    // Percentages sent to SurfaceFlinger as "depth,bend,chroma,frost" (see BlurFilter.cpp).
+    private static final String LIQUID_GLASS_LENS_PROPERTY = "persist.sys.penguin.liquid_glass_lens";
+    private static final String[] LIQUID_GLASS_LENS_NAMES = {
+            "lens", "lens_depth", "lens_bend", "lens_chroma", "lens_frost"};
+    private static final int[] LIQUID_GLASS_LENS_DEFAULTS = {0, 50, 60, 12, 0};
+
     private static Uri[] liquidGlassLookUris() {
-        final Uri[] uris = new Uri[LIQUID_GLASS_LOOK_NAMES.length];
-        for (int i = 0; i < uris.length; i++) {
+        final int looks = LIQUID_GLASS_LOOK_NAMES.length;
+        final Uri[] uris = new Uri[looks + LIQUID_GLASS_LENS_NAMES.length];
+        for (int i = 0; i < looks; i++) {
             uris[i] = Settings.Secure.getUriFor("penguin_liquid_glass_" + LIQUID_GLASS_LOOK_NAMES[i]);
         }
+        for (int i = 0; i < LIQUID_GLASS_LENS_NAMES.length; i++) {
+            uris[looks + i] =
+                    Settings.Secure.getUriFor("penguin_liquid_glass_" + LIQUID_GLASS_LENS_NAMES[i]);
+        }
         return uris;
+    }
+
+    private static void syncLiquidLens(ContentResolver resolver) {
+        final int[] values = new int[LIQUID_GLASS_LENS_NAMES.length];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = Settings.Secure.getIntForUser(resolver,
+                    "penguin_liquid_glass_" + LIQUID_GLASS_LENS_NAMES[i],
+                    LIQUID_GLASS_LENS_DEFAULTS[i], UserHandle.USER_CURRENT);
+        }
+        SystemProperties.set(LIQUID_GLASS_LENS_PROPERTY, values[0] == 0 ? "" : String.format(
+                java.util.Locale.ROOT, "%d,%d,%d,%d", Math.max(0, Math.min(100, values[1])),
+                Math.max(0, Math.min(100, values[2])), Math.max(0, Math.min(100, values[3])),
+                Math.max(0, Math.min(100, values[4]))));
     }
 
     private static void syncLiquidGlass(ContentResolver resolver) {
@@ -8021,6 +8045,8 @@ public class WindowManagerService extends IWindowManager.Stub
                 UserHandle.USER_CURRENT);
         SystemProperties.set(LIQUID_GLASS_REFRACTION_PROPERTY,
                 Integer.toString(Math.max(0, Math.min(100, refraction))));
+
+        syncLiquidLens(resolver);
     }
 
     // Penguin Laboratory's edge highlight and blur tint (Settings.Global ax_blur_*), which
