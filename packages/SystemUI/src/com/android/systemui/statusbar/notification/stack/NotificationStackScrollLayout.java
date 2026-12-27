@@ -697,13 +697,41 @@ public class NotificationStackScrollLayout
     /** Cards whose place the lock screen art currently frosts, see {@link #updateGlassBackdrop}. */
     private HashSet<View> mBackdropRows = new HashSet<>();
     private final int[] mBackdropLocation = new int[2];
+    private int mDrawnCardLayout;
     // Each frame, as cards move and fade through their own render properties without a redraw
     // of this layout.
     private final ViewTreeObserver.OnPreDrawListener mBackdropUpdater = () -> {
         updateGlassBackdrop();
         updateBlurClips();
+        // The cuts between overlapping cards are recorded in this layout, so redraw them.
+        final int cardLayout = cardLayout();
+        if (cardLayout != mDrawnCardLayout) {
+            mDrawnCardLayout = cardLayout;
+            invalidate();
+        }
         return true;
     };
+
+    /** A hash of everything the cuts between the cards depend on. */
+    private int cardLayout() {
+        int hash = 1;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (!(getChildAt(i) instanceof ExpandableNotificationRow row)) continue;
+            hash = 31 * hash + Float.hashCode(row.getTranslationX());
+            hash = 31 * hash + Float.hashCode(row.getTranslationY());
+            hash = 31 * hash + Float.hashCode(row.getScaleX());
+            hash = 31 * hash + row.getActualHeight();
+            hash = 31 * hash + Boolean.hashCode(hidesCardsBehind(row));
+        }
+        return hash;
+    }
+
+    /** Whether the cards behind are cut along this one; a card still fading in hides nothing. */
+    private static boolean hidesCardsBehind(ExpandableNotificationRow row) {
+        return row.getVisibility() == VISIBLE && row.getAlpha() > 0f
+                && !row.isDrawingAppearAnimation();
+    }
+
     private final android.graphics.RectF mBlurClipBounds = new android.graphics.RectF();
 
     /** Cuts each card's window blur region to this layout's clip. */
@@ -7749,6 +7777,7 @@ public class NotificationStackScrollLayout
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        mDrawnCardLayout = cardLayout();
         computeRestack();
         computeRevealOrder();
         if (mBlurEffect != null || mBlurFade < 1f) {
@@ -7980,7 +8009,7 @@ public class NotificationStackScrollLayout
             final View child = getChildAt(i);
             if (child == row) return false;
             if (!(child instanceof ExpandableNotificationRow front)
-                    || front.getVisibility() != VISIBLE || front.getAlpha() <= 0f
+                    || !hidesCardsBehind(front)
                     || front.getTranslationZ() != row.getTranslationZ()) {
                 continue;
             }
@@ -8062,7 +8091,7 @@ public class NotificationStackScrollLayout
         float coveredBottom = Float.NaN;
         for (int i = 0; i < getChildCount(); i++) {
             if (!(getChildAt(i) instanceof ExpandableNotificationRow front)
-                    || front.getVisibility() != VISIBLE || front.getAlpha() <= 0f
+                    || !hidesCardsBehind(front)
                     || restackAlpha(front) <= 0f
                     || front == row || !isInFrontOf(front, row)
                     || !getCardDeckRowPath(
@@ -8111,7 +8140,7 @@ public class NotificationStackScrollLayout
         boolean covered = false;
         for (int i = 0; i < getChildCount(); i++) {
             if (!(getChildAt(i) instanceof ExpandableNotificationRow front)
-                    || front.getVisibility() != VISIBLE || front.getAlpha() <= 0f
+                    || !hidesCardsBehind(front)
                     || restackAlpha(front) <= 0f
                     || front == row || !isInFrontOf(front, row)
                     || !getCardDeckRowPath(
