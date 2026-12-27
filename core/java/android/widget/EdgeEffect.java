@@ -302,9 +302,9 @@ public class EdgeEffect {
             mBounceStiffness = clamp(Settings.System.getInt(mResolver,
                     Settings.System.SETTINGS_SCROLL_STIFFNESS, 200), 50, 1000);
             mBounceDamping = Math.min(0.99f, clamp(Settings.System.getInt(mResolver,
-                    Settings.System.SETTINGS_SCROLL_DAMPING, 50), 20, 100) / 100f);
+                    Settings.System.SETTINGS_SCROLL_DAMPING, 100), 20, 100) / 100f);
             mBounceLimit = clamp(Settings.System.getInt(mResolver,
-                    Settings.System.SETTINGS_SCROLL_STRETCH, 15), 5, 30) / 100f;
+                    Settings.System.SETTINGS_SCROLL_STRETCH, 30), 5, 30) / 100f;
             mBounceVelocity = clamp(Settings.System.getInt(mResolver,
                     Settings.System.SETTINGS_SCROLL_VELOCITY, 25), 0, 100) / 100f;
         } catch (RuntimeException e) {
