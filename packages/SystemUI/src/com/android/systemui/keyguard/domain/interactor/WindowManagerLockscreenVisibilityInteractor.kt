@@ -19,6 +19,7 @@ package com.android.systemui.keyguard.domain.interactor
 import com.android.compose.animation.scene.ObservableTransitionState.Idle
 import com.android.compose.animation.scene.ObservableTransitionState.Transition
 import com.android.compose.animation.scene.SceneKey
+import com.android.systemui.Flags
 import com.android.systemui.Flags.lockscreenGoneVisibilityRaceFix
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -252,7 +253,9 @@ constructor(
      * first place.
      */
     private val goneToLockscreenLsVisibility =
-        powerInteractor.detailedWakefulness
+        // The state follows the events a little later and could still say awake here.
+        (if (Flags.wakefulnessEventsSharedFlow()) powerInteractor.detailedWakefulnessEvents
+            else powerInteractor.detailedWakefulness)
             .map {
                 if (it.powerButtonLaunchGestureTriggered) {
                     false to "Gone -> Lockscreen, power button launch"

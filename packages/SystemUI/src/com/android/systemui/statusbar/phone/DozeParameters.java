@@ -421,6 +421,10 @@ public class DozeParameters implements
                 && !getAlwaysOnWithoutUdfpsIcon());
     }
 
+    public boolean isScreenOffPeekActive() {
+        return mScreenOffPeekActive;
+    }
+
     public void setScreenOffPeekActive(boolean active) {
         if (mScreenOffPeekActive == active) {
             return;

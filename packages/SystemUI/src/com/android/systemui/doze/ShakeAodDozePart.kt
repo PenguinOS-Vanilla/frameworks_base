@@ -47,12 +47,15 @@ class ShakeAodDozePart @Inject constructor(
 
     override fun onShakeAodPolicyChanged() {
         val dozeMachine = machine ?: return
+        // On wake the machine goes straight to FINISH: DOZE would blank the lock screen first.
+        if (!controller.dozing) return
         if (dozeMachine.isExecutingTransition()) return
         val state = dozeMachine.getState() ?: return
-        // The screen-off fingerprint icon keeps AOD on once the shake window ends.
+        // The screen-off fingerprint icon and the peek keep AOD on without a shake window.
         val baseAlwaysOn =
             ambientDisplayConfiguration.alwaysOnEnabled(userTracker.userId) ||
-                dozeParameters.isUdfpsIconActive
+                dozeParameters.isUdfpsIconActive ||
+                dozeParameters.isScreenOffPeekActive
         val allowed = controller.isAodAllowed(baseAlwaysOn)
         when {
             allowed && state == DozeMachine.State.DOZE ->

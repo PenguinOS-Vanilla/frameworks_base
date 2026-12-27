@@ -58,7 +58,8 @@ class ShakeAodController @Inject constructor(
     private var shakeEnabled = false
     private var shakeShowDurationMs = 10_000L
     private var inPocket = false
-    private var dozing = false
+    var dozing = false
+        private set
     private var shakeWindowUntilElapsed = 0L
 
     private val pocketManager = context.getSystemService(Context.POCKET_SERVICE) as? PocketManager
