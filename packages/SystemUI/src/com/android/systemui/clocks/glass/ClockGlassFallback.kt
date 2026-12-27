@@ -12,9 +12,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Point
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.util.Log
 
 /**
  * A picture for the clock glass when the wallpaper has none: its drawable, thumbnail or colours.
@@ -41,21 +44,35 @@ fun glassFallbackPicture(context: Context, width: Int, height: Int, lock: Boolea
     }
 }
 
-/** [source] cropped to fill [width] x [height] around its centre, as the wallpaper is shown. */
-fun glassCropToFill(source: Bitmap, width: Int, height: Int): Bitmap {
+/**
+ * The part of the stored [which] wallpaper a [width] x [height] screen shows, or null to centre
+ * it.
+ */
+fun glassWallpaperRegion(wm: WallpaperManager, which: Int, width: Int, height: Int): Rect? =
+    runCatching { wm.getBitmapCrops(listOf(Point(width, height)), which, false).firstOrNull() }
+        .onFailure { Log.w("ClockGlass", "Cannot read the wallpaper crop", it) }
+        .getOrNull()
+        ?.takeIf { !it.isEmpty }
+
+/** [source] cropped to fill [width] x [height] around [region], or the whole picture when null. */
+fun glassCropToFill(source: Bitmap, width: Int, height: Int, region: RectF? = null): Bitmap {
     val raw =
         if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false)
         else source
-    val scale = maxOf(width.toFloat() / raw.width, height.toFloat() / raw.height)
+    val area = RectF(0f, 0f, raw.width.toFloat(), raw.height.toFloat())
+    if (region != null && !area.intersect(region)) area.set(0f, 0f, raw.width.toFloat(), raw.height.toFloat())
+    val scale = maxOf(width.toFloat() / area.width(), height.toFloat() / area.height())
     val w = raw.width * scale
     val h = raw.height * scale
+    val left = width / 2f - area.centerX() * scale
+    val top = height / 2f - area.centerY() * scale
     return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
         Canvas(it).apply {
             drawColor(Color.BLACK)
             drawBitmap(
                 raw,
                 null,
-                RectF((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f),
+                RectF(left, top, left + w, top + h),
                 Paint(Paint.FILTER_BITMAP_FLAG),
             )
         }

@@ -11,6 +11,7 @@ internal object ClockGlassShader {
         uniform shader blurred;
         uniform shader blurSides;
         uniform float blurAmount;
+        uniform float lens;
         uniform shader glyph;
         uniform shader shadowGlyph;
         uniform float refraction;
@@ -41,15 +42,19 @@ internal object ClockGlassShader {
         float shadowAt(float2 p) { return shadowGlyph.eval(p).a; }
 
         half3 backgroundAt(float2 p) {
-            if (blurAmount <= 0.0) return clear.eval(p).rgb;
-            if (blurAmount >= 1.0) return blurred.eval(p).rgb;
-            return mix(clear.eval(p).rgb, blurred.eval(p).rgb, blurAmount);
+            // Liquid lens: nearly clear glass.
+            float f = blurAmount * (1.0 - 0.92 * lens);
+            if (f <= 0.0) return clear.eval(p).rgb;
+            if (f >= 1.0) return blurred.eval(p).rgb;
+            return mix(clear.eval(p).rgb, blurred.eval(p).rgb, f);
         }
 
         half3 sidesAt(float2 p) {
-            if (blurAmount <= 0.0) return clear.eval(p).rgb;
-            if (blurAmount >= 1.0) return blurSides.eval(p).rgb;
-            return mix(clear.eval(p).rgb, blurSides.eval(p).rgb, blurAmount);
+            // Liquid lens: nearly clear glass.
+            float f = blurAmount * (1.0 - 0.92 * lens);
+            if (f <= 0.0) return clear.eval(p).rgb;
+            if (f >= 1.0) return blurSides.eval(p).rgb;
+            return mix(clear.eval(p).rgb, blurSides.eval(p).rgb, f);
         }
 
         half4 main(float2 p) {
@@ -77,7 +82,7 @@ internal object ClockGlassShader {
             float2 bg = float2(dot(mapX, pos), dot(mapY, pos)) / w;
             if (blurAmount <= 0.0) {
                 half3 color = mix(clear.eval(bg).rgb, tint.rgb, tintOpacity);
-                color = clamp((color - 0.5) * contrast + 0.5, 0.0, 1.0);
+                color = clamp((color - 0.5) * mix(contrast, 1.08, lens) + 0.5, 0.0, 1.0);
                 if (outline > 0.5) return half4(color, 1);
                 return half4(color * coverage, alpha);
             }
@@ -89,23 +94,33 @@ internal object ClockGlassShader {
             float magnitude = length(grad);
             float2 normal = magnitude > 0.001 ? grad / magnitude : float2(0, 1);
             float rs = max(1.0, refractionWidth * mix(35.0, 70.0, dateLens));
-            float softAlpha = (a + alphaAt(p + float2(rs, 0)) + alphaAt(p - float2(rs, 0))
-                + alphaAt(p + float2(0, rs)) + ad) / 5.0;
+            float sr = alphaAt(p + float2(rs, 0));
+            float sl = alphaAt(p - float2(rs, 0));
+            float su = alphaAt(p + float2(0, rs));
+            float sd = alphaAt(p - float2(0, rs));
+            float softAlpha = (a + sr + sl + su + sd) / 5.0;
             float bulge = 1.0 - clamp(softAlpha, 0.0, 1.0);
+            // Strokes thinner than the lens have no edge normal: bend only as far as the edge
+            // slopes.
+            float2 softGrad = float2(sr - sl, su - sd);
+            float slope = clamp(length(softGrad) * 1.5, 0.0, 1.0);
+            if (magnitude <= 0.001 && length(softGrad) > 0.001) normal = normalize(softGrad);
             float dw = dot(mapW.xy, normal);
             float2 n = float2(dot(mapX.xy, normal) * w - dot(mapX, pos) * dw,
                 dot(mapY.xy, normal) * w - dot(mapY, pos) * dw) / (w * w);
             n = length(n) > 0.0001 ? normalize(n) : float2(0, 1);
             float fade = mix(1.0, dateFade, dateLens);
-            float2 offset = n * bulge * refraction * blurAmount * fade * 0.7 * wallpaperSize;
-            float2 split = n * chromatic * blurAmount * bulge * 2.0 * wallpaperSize.y;
+            float2 offset = n * bulge * slope * refraction * blurAmount * fade * 0.7 * wallpaperSize
+                * (1.0 + 1.4 * lens);
+            float2 split = n * chromatic * blurAmount * bulge * slope * 2.0 * wallpaperSize.y
+                * (1.0 + 2.5 * lens);
             half3 color = backgroundAt(bg + offset);
             if (dateLens < 0.5 && chromatic * blurAmount > 0.0001) {
                 color.r = sidesAt(bg + offset + split).r;
                 color.b = sidesAt(bg + offset - split).b;
             }
-            color = mix(color, tint.rgb, tintOpacity);
-            color = clamp((color - 0.5) * contrast + 0.5, 0.0, 1.0);
+            color = mix(color, tint.rgb, tintOpacity * (1.0 - 0.75 * lens));
+            color = clamp((color - 0.5) * mix(contrast, 1.08, lens) + 0.5, 0.0, 1.0);
             float2 rotated = float2(normal.x * rimTrig.x + normal.y * rimTrig.y,
                 normal.x * rimTrig.y - normal.y * rimTrig.x);
             float light = sqrt(max(0.0, -rotated.x * rotated.y));

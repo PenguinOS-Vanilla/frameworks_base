@@ -14,9 +14,12 @@ interface LockscreenClockFace {
 
     val cosUnlock: Boolean
 
+    val launcherUnderneath: Boolean
+
     @Composable fun Placeholder(large: Boolean, modifier: Modifier)
 
-    @Composable fun Overlay(alpha: () -> Float, unlocking: () -> Float)
+    /** The face has to fade outside [glass], which bends by how solid the digits are. */
+    @Composable fun Overlay(alpha: () -> Float, unlocking: () -> Float, glass: Modifier)
 
     /** Parts of the face drawn outside the clock glass, such as a date kept clear of it. */
     @Composable fun Extras(alpha: () -> Float, unlocking: () -> Float) {}
@@ -29,4 +32,16 @@ interface LockscreenClockFace {
     fun onHandoffFinished() {}
 
     data class Handoff(val bounds: Rect, val fontHeight: Int)
+
+    /** Reaches the launcher's clock; set by the in-window unlock animation manager. */
+    var launcherLink: LauncherLink?
+        get() = null
+        set(_) {}
+
+    interface LauncherLink {
+        /** False without a launcher. */
+        fun requestClock(): Boolean
+
+        fun setClockHidden(hidden: Boolean)
+    }
 }

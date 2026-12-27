@@ -22,6 +22,7 @@ import android.os.Looper
 import android.os.UserHandle
 import android.util.Log
 import android.util.LruCache
+import com.android.systemui.wallpapers.LightSweepWallpaper
 import java.util.concurrent.Executors
 
 object ClockGlassWallpaper {
@@ -40,6 +41,8 @@ object ClockGlassWallpaper {
     private val attempted = mutableSetOf<Key>()
     private val listeners = mutableSetOf<Runnable>()
     private var generation = 0
+    val version: Int
+        get() = generation
     private var manager: WallpaperManager? = null
     // Media artwork drawn over the lock wallpaper: the lock screen glass is made from it instead.
     private var artwork: Bitmap? = null
@@ -59,6 +62,12 @@ object ClockGlassWallpaper {
             reset()
             listeners.toList().forEach { it.run() }
         }
+
+    /** Rebuilds the glass when a live wallpaper changes its picture. */
+    fun invalidate() {
+        reset()
+        listeners.toList().forEach { it.run() }
+    }
 
     private fun reset() {
         generation++
@@ -116,8 +125,8 @@ object ClockGlassWallpaper {
                         val picture =
                             art?.let { glassCropToFill(it, key.width, key.height) }
                                 ?: runCatching {
-                                        decode(userContext, key.width, key.height, key.display,
-                                            key.which)
+                                        clockPicture(userContext, key.width, key.height,
+                                            key.display, key.which)
                                     }
                                     .onFailure { Log.w("ClockGlass", "Cannot read wallpaper", it) }
                                     .getOrNull()
@@ -142,7 +151,21 @@ object ClockGlassWallpaper {
         return cached?.material ?: shown[which]
     }
 
-    private fun decode(context: Context, width: Int, height: Int, display: Int,
+    /** Null for a live wallpaper. */
+    fun clockPicture(context: Context, width: Int, height: Int, display: Int, which: Int): Bitmap? {
+        val shown = context.getSystemService(WallpaperManager::class.java)?.let { wm ->
+            val lockOnly = which != WallpaperManager.FLAG_SYSTEM &&
+                wm.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0
+            wm.getWallpaperInfo(
+                if (lockOnly) WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM)
+        }
+        return if (LightSweepWallpaper.isShownBy(shown)) {
+            LightSweepWallpaper.clockPicture(which != WallpaperManager.FLAG_SYSTEM, width, height)
+        } else decode(context, width, height, display, which)?.let { litForClock(it) }
+    }
+
+    /** Null for a live wallpaper. */
+    fun decode(context: Context, width: Int, height: Int, display: Int,
         requestedWhich: Int): Bitmap? {
         val wm = context.getSystemService(WallpaperManager::class.java) ?: return null
         val which =
@@ -152,6 +175,10 @@ object ClockGlassWallpaper {
                 WallpaperManager.FLAG_LOCK
             } else WallpaperManager.FLAG_SYSTEM
         val live = wm.getWallpaperInfo(which)
+        if (LightSweepWallpaper.isShownBy(live)) {
+            val lock = requestedWhich != WallpaperManager.FLAG_SYSTEM
+            return LightSweepWallpaper.picture(context, lock, width, height)
+        }
         if (live != null) {
             if (live.packageName != "com.android.wallpaper" ||
                 (!live.serviceName.endsWith(".GalleryWallpaperService") &&
@@ -179,19 +206,11 @@ object ClockGlassWallpaper {
             open()?.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, options) }
                 ?: return null
         try {
-            val scale = maxOf(width.toFloat() / raw.width, height.toFloat() / raw.height)
-            val w = raw.width * scale
-            val h = raw.height * scale
-            return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                val canvas = Canvas(it)
-                canvas.drawColor(Color.BLACK)
-                canvas.drawBitmap(
-                    raw,
-                    null,
-                    RectF((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f),
-                    Paint(Paint.FILTER_BITMAP_FLAG),
-                )
+            val region = glassWallpaperRegion(wm, which, width, height)?.let {
+                val k = raw.width.toFloat() / bounds.outWidth
+                RectF(it.left * k, it.top * k, it.right * k, it.bottom * k)
             }
+            return glassCropToFill(raw, width, height, region)
         } finally {
             raw.recycle()
         }

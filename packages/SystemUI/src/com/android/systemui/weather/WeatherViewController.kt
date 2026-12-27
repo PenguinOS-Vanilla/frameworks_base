@@ -36,6 +36,8 @@ class WeatherViewController(
     private var weatherInfo: OmniJawsClient.WeatherInfo? = null
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 
+    private val cosLook = weatherInfoView.tag == CosWeather.TAG
+
     private var mDozing = false
     private var initialized = false
     private val statusBarStateController: StatusBarStateController = Dependency.get(StatusBarStateController::class.java)
@@ -98,7 +100,10 @@ class WeatherViewController(
             || getSecureSetting(LOCKSCREEN_WEATHER_ENABLED, defaultValue = 0)
         val customWeather = getSecureSetting(CUSTOM_CLOCK_WEATHER, defaultValue = 1)
 
-        val weatherEnabled = if (isCustomClock) {
+        val weatherEnabled = if (cosLook) {
+            // Part of the clock's design, as on ColorOS, once the weather service is on.
+            customWeather
+        } else if (isCustomClock) {
             lsWeatherEnabled && customWeather
         } else {
             lsWeatherEnabled
@@ -123,6 +128,8 @@ class WeatherViewController(
     override fun weatherUpdated() = updateWeather()
 
     private fun updateIconTint() {
+        // The clock tints it with its own colour.
+        if (cosLook) return
         if (mDozing) {
             val matrix = ColorMatrix()
             matrix.setSaturation(0f)
@@ -154,12 +161,17 @@ class WeatherViewController(
             try {
                 OmniJawsClient.get().queryWeather(context)
                 val info = OmniJawsClient.get().weatherInfo
+                val waiting = cosLook && info == null
+                    && OmniJawsClient.get().isOmniJawsEnabled(context)
                 withContext(Dispatchers.Main) {
                     val currentSettings = getWeatherSettings()
                     if (info != null) {
                         weatherInfo = info
                         applyWeatherInfo(info, currentSettings)
-                    } else if (weatherInfo == null) {
+                    } else if (waiting && currentSettings.weatherEnabled) {
+                        if (weatherInfo == null) applyCosWeather(null)
+                    } else if (weatherInfo == null || cosLook) {
+                        weatherInfo = null
                         hideAllViews()
                     }
                 }
@@ -169,7 +181,18 @@ class WeatherViewController(
         }
     }
 
+    private fun applyCosWeather(info: OmniJawsClient.WeatherInfo?) {
+        weatherIcon.setImageResource(info?.let { CosWeather.icon(it) } ?: CosWeather.NO_DATA_ICON)
+        weatherIcon.contentDescription = info?.condition?.let { getConditionText(it.lowercase()) }
+        weatherTemp.text = info?.let { CosWeather.temperature(it) } ?: CosWeather.NO_TEMPERATURE
+        showAllViews()
+    }
+
     private fun applyWeatherInfo(info: OmniJawsClient.WeatherInfo, settings: WeatherSettings) {
+        if (cosLook) {
+            applyCosWeather(info)
+            return
+        }
         val d = OmniJawsClient.get().getWeatherConditionImage(context, info.conditionCode)
         weatherIcon.setImageDrawable(d)
         updateIconTint()

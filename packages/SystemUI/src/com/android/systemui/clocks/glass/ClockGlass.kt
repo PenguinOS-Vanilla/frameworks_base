@@ -63,6 +63,7 @@ class ClockGlass private constructor(val clear: Bitmap, private val referenceWid
             setInputShader("blurred", bitmapShader(blur.bitmap))
             setInputShader("blurSides", bitmapShader(blur.sides))
             setFloatUniform("blurAmount", 1f)
+            setFloatUniform("lens", com.android.systemui.keyguard.ui.view.clockLensAmount())
             setInputShader("glyph", maskShader(mask))
             setInputShader("shadowGlyph", maskShader(shadowMask))
             setFloatUniform("refraction", (if (s.separateRefraction) s.clockRefraction else s.refraction) / 1000f)

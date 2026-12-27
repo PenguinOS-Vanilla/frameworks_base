@@ -47,6 +47,9 @@ interface DepthSubject {
     companion object {
         @JvmStatic var instance: DepthSubject? = null
 
+        /** The colour the lock screen scene dims the wallpaper with, or 0 without a dim. */
+        @JvmStatic @Volatile var wallpaperDim = 0
+
         @JvmStatic fun get(): DepthSubject? = instance
     }
 }

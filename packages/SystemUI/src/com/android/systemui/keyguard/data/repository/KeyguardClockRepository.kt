@@ -143,15 +143,16 @@ constructor(
 
     override val pixelDynamicClock: StateFlow<Boolean> =
         secureSettings
-            .observerFlow(names = arrayOf(PIXEL_DYNAMIC_CLOCK_SETTING), userId = UserHandle.USER_ALL)
+            .observerFlow(
+                names = arrayOf(PIXEL_DYNAMIC_CLOCK_SETTING, COS_CLOCK_STACKED_SETTING),
+                userId = UserHandle.USER_ALL,
+            )
             .onStart { emit(Unit) }
             .map {
                 withContext(backgroundDispatcher) {
-                    secureSettings.getIntForUser(
-                        PIXEL_DYNAMIC_CLOCK_SETTING,
-                        0,
-                        UserHandle.USER_CURRENT,
-                    ) != 0
+                    listOf(PIXEL_DYNAMIC_CLOCK_SETTING, COS_CLOCK_STACKED_SETTING).any {
+                        secureSettings.getIntForUser(it, 0, UserHandle.USER_CURRENT) != 0
+                    }
                 }
             }
             .stateIn(
@@ -217,5 +218,8 @@ constructor(
 
 /** Settings.Secure key: 1 makes the dynamic lock screen clock turn small with notifications. */
 const val PIXEL_DYNAMIC_CLOCK_SETTING = "lock_screen_clock_pixel_dynamic"
+
+/** Settings.Secure key: 1 stands the fluid clock's hours over its minutes. */
+const val COS_CLOCK_STACKED_SETTING = "penguin_cos_clock_stacked"
 
 private val PIXEL_DYNAMIC_CLOCK_OFF: StateFlow<Boolean> = MutableStateFlow(false)

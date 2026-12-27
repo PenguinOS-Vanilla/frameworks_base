@@ -53,3 +53,8 @@
 -keep class com.android.systemui.clocks.TallStackClock {
     public static void fit(android.view.View, float, float);
 }
+
+# ThemePicker previews the clock's wallpaper colour with this, by reflection.
+-keep class com.android.systemui.clocks.ClockWallpaperColor {
+    public static int fromPicture(android.graphics.Bitmap);
+}

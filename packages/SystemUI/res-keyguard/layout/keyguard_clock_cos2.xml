@@ -29,20 +29,22 @@
 
         <com.android.systemui.weather.WeatherImageView
             android:id="@+id/weather_image"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="23dp"
+            android:layout_height="23dp"
             android:layout_marginStart="8dp"
-            android:visibility="gone" />
+            android:visibility="gone"
+            android:tag="cos_weather" />
 
         <com.android.systemui.weather.WeatherTextView
             android:id="@+id/weather_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="2dp"
             android:textColor="@android:color/white"
             android:textSize="17dp"
             android:textStyle="bold"
-            android:visibility="gone" />
+            android:visibility="gone"
+            android:tag="cos_weather" />
 
     </LinearLayout>
 

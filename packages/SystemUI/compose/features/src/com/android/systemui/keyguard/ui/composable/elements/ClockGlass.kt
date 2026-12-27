@@ -14,8 +14,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,8 +67,12 @@ fun Modifier.dateWeatherGlass(dozing: Boolean): Modifier {
 @Composable
 private fun Modifier.glyphGlass(dozing: Boolean): Modifier {
     val material = rememberClockGlassMaterial() ?: return this
-    if (dozing) return this
+    // The glass turns into the plain always-on clock and back, rather than switching.
+    val amount = animateFloatAsState(if (dozing) 0f else 1f, tween(DOZE_FADE_MS))
+    val gone by remember { derivedStateOf { amount.value <= 0f } }
+    if (gone && dozing) return this
     val shader = remember(material) { material.newShader() }
+    val lens = com.android.systemui.qs.shared.style.LiquidGlass.lens(LocalContext.current).value
     // Lunaris shapes the glass from a softened copy of the digits.
     val soften = with(LocalDensity.current) { GLYPH_SOFTEN.toPx() }
     var origin by remember { mutableStateOf(Offset.Unspecified) }
@@ -87,13 +94,16 @@ private fun Modifier.glyphGlass(dozing: Boolean): Modifier {
             shader.setFloatUniform("mapW", 0f, 0f, 1f)
             shader.setFloatUniform("glyphSize", size.width, size.height)
             shader.setFloatUniform("glyphOrigin", 0f, 0f)
+            shader.setFloatUniform("lens", if (lens) 1f else 0f)
             // Lunaris' drop shadow: 3 px up and 10 px wide on the screen, whatever the clock scale.
             shader.setFloatUniform("shadowOffset", 0f, -3f / scale)
             shader.setFloatUniform("shadowRadius", 10f / scale, 10f / scale)
+            shader.setFloatUniform("material", amount.value)
+            val blur = (soften * amount.value).coerceAtLeast(MIN_SOFTEN)
             renderEffect =
                 RenderEffect.createChainEffect(
                         RenderEffect.createRuntimeShaderEffect(shader, "glyph"),
-                        RenderEffect.createBlurEffect(soften, soften, Shader.TileMode.DECAL),
+                        RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL),
                     )
                     .asComposeRenderEffect()
         }
@@ -139,3 +149,5 @@ private fun rememberClockGlassMaterial(): ClockGlassMaterial? {
 
 /** Lunaris' glyph blur (36, 3.6 px on a ~3x screen). */
 private val GLYPH_SOFTEN = 1.2.dp
+private const val MIN_SOFTEN = 0.1f
+private const val DOZE_FADE_MS = 300

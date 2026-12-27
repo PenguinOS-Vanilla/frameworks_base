@@ -39,7 +39,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import com.android.systemui.clocks.glass.ClockGlassWallpaper as CustomClockGlassWallpaper
 import com.android.systemui.qs.shared.style.LiquidGlass
+import com.android.systemui.clocks.glass.glassCropToFill
 import com.android.systemui.clocks.glass.glassFallbackPicture
+import com.android.systemui.clocks.glass.glassWallpaperRegion
+import com.android.systemui.clocks.glass.litForClock
+import com.android.systemui.wallpapers.LightSweepWallpaper
 
 const val CLOCK_GLASS_SETTING = "lock_screen_clock_glass"
 
@@ -165,165 +169,7 @@ class ClockGlassViewEffect(private val view: View) : ViewTreeObserver.OnPreDrawL
 private const val GLYPH_SOFTEN_DP = 1.2f
 
 /** The lock wallpaper at a small size, clear and blurred, to fill the clock with. */
-class ClockGlassMaterial(
-    val clear: Bitmap,
-    val blurred: Bitmap,
-    val sides: Bitmap,
-    val screenWidth: Int,
-    val screenHeight: Int,
-) {
-    /** Screen pixels to [clear] pixels. */
-    val scale: Float = clear.width.toFloat() / screenWidth
-
-    fun newShader(): RuntimeShader {
-        fun bitmapShader(bitmap: Bitmap) =
-            BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
-                setLocalMatrix(
-                    Matrix().apply {
-                        setScale(
-                            clear.width.toFloat() / bitmap.width,
-                            clear.height.toFloat() / bitmap.height,
-                        )
-                    }
-                )
-            }
-        val angle = Math.toRadians(RIM_ROTATION)
-        return RuntimeShader(SHADER).apply {
-            setInputShader("clear", bitmapShader(clear))
-            setInputShader("blurred", bitmapShader(blurred))
-            setInputShader("blurSides", bitmapShader(sides))
-            setFloatUniform("blurAmount", 1f)
-            setFloatUniform("refraction", 0.094f)
-            setFloatUniform("refractionWidth", 0.030f)
-            setFloatUniform("chromatic", 0.014f)
-            setFloatUniform("contrast", 1.47f)
-            setFloatUniform("rimStrength", 2.6f)
-            setFloatUniform("rimTrig", cos(angle).toFloat(), sin(angle).toFloat())
-            setFloatUniform("softRim", 1.05f, 0.85f, 0.49f)
-            setFloatUniform("borderStrength", 0f)
-            setFloatUniform("rimWidth", 0.92f)
-            setFloatUniform("dateLens", 0f)
-            setFloatUniform("dateFade", 1f)
-            setFloatUniform("shadowStrength", 0.35f)
-            setFloatUniform("shadowOffset", 0f, -3f)
-            setFloatUniform("shadowRadius", 10f, 10f)
-            setFloatUniform("outline", 0f)
-            setColorUniform("tint", Color.WHITE)
-            setFloatUniform("tintOpacity", 0.2f)
-            setFloatUniform("wallpaperSize", clear.width.toFloat(), clear.height.toFloat())
-            setFloatUniform("mapX", 1f, 0f, 0f)
-            setFloatUniform("mapY", 0f, 1f, 0f)
-            setFloatUniform("mapW", 0f, 0f, 1f)
-            setFloatUniform("glyphSize", 1f, 1f)
-            setFloatUniform("glyphOrigin", 0f, 0f)
-        }
-    }
-
-    companion object {
-        private const val RIM_ROTATION = 141.0
-        const val BLUR_RADIUS = 120
-        private const val MAX_WIDTH = 540f
-
-        fun prepare(
-            background: Bitmap,
-            screenWidth: Int,
-            screenHeight: Int,
-            blurRadius: Int = BLUR_RADIUS,
-        ): ClockGlassMaterial {
-            val scale = minOf(1f, MAX_WIDTH / background.width)
-            val width = maxOf(1, (background.width * scale).toInt())
-            val height = maxOf(1, (background.height * scale).toInt())
-            val clear = Bitmap.createScaledBitmap(background, width, height, true)
-            val blurred = blur(clear, blurRadius, maxOf(screenWidth, screenHeight))
-            val sides =
-                Bitmap.createScaledBitmap(
-                    blurred,
-                    (width / 2).coerceAtLeast(1),
-                    (height / 2).coerceAtLeast(1),
-                    true,
-                )
-            return ClockGlassMaterial(clear, blurred, sides, screenWidth, screenHeight)
-        }
-
-        private fun blur(clear: Bitmap, radius: Int, reference: Int): Bitmap {
-            val width = clear.width
-            val height = clear.height
-            val pixels = IntArray(width * height)
-            clear.getPixels(pixels, 0, width, 0, 0, width, height)
-            val base = maxOf(radius * (height.toFloat() / reference) / 6f, 0.01f)
-            val passes = ceil((radius / 6f) * (radius / 6f)).toInt().coerceIn(1, 8)
-            val spread = base / sqrt(passes.toFloat())
-            var input = pixels
-            var output = IntArray(pixels.size)
-            repeat(passes) {
-                for (horizontal in listOf(true, false)) {
-                    blurPass(input, output, width, height, spread, horizontal)
-                    val swap = input
-                    input = output
-                    output = swap
-                }
-            }
-            return Bitmap.createBitmap(input, width, height, Bitmap.Config.ARGB_8888)
-        }
-
-        private fun blurPass(
-            input: IntArray,
-            output: IntArray,
-            width: Int,
-            height: Int,
-            spread: Float,
-            horizontal: Boolean,
-        ) {
-            val offsets =
-                floatArrayOf(
-                    0f,
-                    1.384615f * spread,
-                    -1.384615f * spread,
-                    3.230769f * spread,
-                    -3.230769f * spread,
-                )
-            val weights = floatArrayOf(0.227027f, 0.316216f, 0.316216f, 0.070270f, 0.070270f)
-            val count = if (horizontal) width else height
-            val indices = Array(5) { IntArray(count) }
-            val next = Array(5) { IntArray(count) }
-            val fractions = Array(5) { FloatArray(count) }
-            for (tap in 0..4) for (p in 0 until count) {
-                val sample = (p + offsets[tap]).coerceIn(0f, (count - 1).toFloat())
-                indices[tap][p] = floor(sample).toInt()
-                next[tap][p] = (indices[tap][p] + 1).coerceAtMost(count - 1)
-                fractions[tap][p] = sample - indices[tap][p]
-            }
-            for (y in 0 until height) for (x in 0 until width) {
-                var red = 0f
-                var green = 0f
-                var blue = 0f
-                var alpha = 0f
-                val p = if (horizontal) x else y
-                for (tap in 0..4) {
-                    val a =
-                        input[
-                            if (horizontal) y * width + indices[tap][p]
-                            else indices[tap][p] * width + x]
-                    val b =
-                        input[
-                            if (horizontal) y * width + next[tap][p] else next[tap][p] * width + x]
-                    val t = fractions[tap][p]
-                    val weight = weights[tap]
-                    red += (((a ushr 16) and 255) * (1f - t) + ((b ushr 16) and 255) * t) * weight
-                    green += (((a ushr 8) and 255) * (1f - t) + ((b ushr 8) and 255) * t) * weight
-                    blue += ((a and 255) * (1f - t) + (b and 255) * t) * weight
-                    alpha += ((a ushr 24) * (1f - t) + (b ushr 24) * t) * weight
-                }
-                output[y * width + x] =
-                    (alpha.roundToInt().coerceIn(0, 255) shl 24) or
-                        (red.roundToInt().coerceIn(0, 255) shl 16) or
-                        (green.roundToInt().coerceIn(0, 255) shl 8) or
-                        blue.roundToInt().coerceIn(0, 255)
-            }
-        }
-    }
-}
+typealias ClockGlassMaterial = com.android.systemui.shared.clocks.ClockGlassMaterial
 
 /** Loads the lock wallpaper for the glass off the main thread, again when it changes. */
 object ClockGlassWallpaper {
@@ -342,6 +188,10 @@ object ClockGlassWallpaper {
     // Media artwork drawn over the lock wallpaper, and the glass made from it.
     private var artwork: Bitmap? = null
     private var artworkMaterial: ClockGlassMaterial? = null
+    private var homeMaterial: ClockGlassMaterial? = null
+    private var homeKey: Key? = null
+    private var homeGeneration = -1
+    private var homeLoading: Key? = null
 
     private val changed =
         WallpaperManager.OnColorsChangedListener { _, _ ->
@@ -355,6 +205,12 @@ object ClockGlassWallpaper {
                 appContext?.let { load(it, keyFor(it)) }
             }
         }
+
+    /** Rebuilds the glass when a live wallpaper changes its picture. */
+    fun invalidate() {
+        generation++
+        appContext?.let { load(it, keyFor(it)) }
+    }
 
     // Penguin Laboratory's lock screen blur.
     private val blurChanged =
@@ -452,6 +308,41 @@ object ClockGlassWallpaper {
         return material.takeIf { key == materialKey }
     }
 
+    fun currentHome(context: Context): ClockGlassMaterial? {
+        val key = keyFor(context)
+        if (key != homeKey || homeGeneration != generation) loadHome(context, key)
+        return homeMaterial.takeIf { key == homeKey }
+    }
+
+    private fun loadHome(context: Context, key: Key) {
+        if (homeLoading == key) return
+        homeLoading = key
+        val version = generation
+        val app = context.applicationContext ?: context
+        val radius = blurRadius(app)
+        worker.execute {
+            val result =
+                runCatching {
+                        val userContext = app.createContextAsUser(UserHandle.of(key.user), 0)
+                        val picture =
+                            runCatching { decode(userContext, key.width, key.height, home = true) }
+                                .onFailure { Log.w(TAG, "Cannot read the home wallpaper", it) }
+                                .getOrNull()
+                                ?: glassFallbackPicture(userContext, key.width, key.height)
+                        ClockGlassMaterial.prepare(picture, key.width, key.height, radius)
+                    }
+                    .onFailure { Log.w(TAG, "Cannot prepare the home clock glass", it) }
+                    .getOrNull()
+            main.post {
+                if (homeLoading == key) homeLoading = null
+                homeMaterial = result
+                homeKey = key
+                homeGeneration = version
+                listeners.toList().forEach { it.run() }
+            }
+        }
+    }
+
     private fun keyFor(context: Context): Key {
         val bounds =
             context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
@@ -492,13 +383,17 @@ object ClockGlassWallpaper {
         }
     }
 
-    private fun decode(context: Context, width: Int, height: Int): Bitmap? {
+    private fun decode(context: Context, width: Int, height: Int, home: Boolean = false): Bitmap? {
         val wm = context.getSystemService(WallpaperManager::class.java) ?: return null
         val which =
-            if (wm.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0) WallpaperManager.FLAG_LOCK
+            if (home) WallpaperManager.FLAG_SYSTEM
+            else if (wm.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0) WallpaperManager.FLAG_LOCK
             else WallpaperManager.FLAG_SYSTEM
         // A live wallpaper has no picture to sample, but the gallery's ones draw one for the glass.
         val live = wm.getWallpaperInfo(which)
+        if (LightSweepWallpaper.isShownBy(live)) {
+            return LightSweepWallpaper.clockPicture(lock = !home, width, height)
+        }
         if (live != null) {
             if (live.packageName != "com.android.wallpaper" ||
                 (!live.serviceName.endsWith(".GalleryWallpaperService") &&
@@ -527,128 +422,19 @@ object ClockGlassWallpaper {
             open()?.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, options) }
                 ?: return null
         try {
-            return centerCrop(raw, width, height)
+            val region = glassWallpaperRegion(wm, which, width, height)?.let {
+                val k = raw.width.toFloat() / bounds.outWidth
+                RectF(it.left * k, it.top * k, it.right * k, it.bottom * k)
+            }
+            return litForClock(glassCropToFill(raw, width, height, region))
         } finally {
             raw.recycle()
         }
     }
 }
 
-/** The glass fill, from Lunaris AOSP's clock glass, reading its shadow from the clock itself. */
-private const val SHADER =
-    """
-        uniform shader clear;
-        uniform shader blurred;
-        uniform shader blurSides;
-        uniform float blurAmount;
-        uniform shader glyph;
-        uniform float refraction;
-        uniform float refractionWidth;
-        uniform float chromatic;
-        uniform float contrast;
-        uniform float rimStrength;
-        uniform float2 rimTrig;
-        uniform float3 softRim;
-        uniform float borderStrength;
-        uniform float rimWidth;
-        uniform float dateLens;
-        uniform float dateFade;
-        uniform float shadowStrength;
-        uniform float2 shadowOffset;
-        uniform float2 shadowRadius;
-        layout(color) uniform half4 tint;
-        uniform float tintOpacity;
-        uniform float2 wallpaperSize;
-        uniform float2 glyphSize;
-        uniform float2 glyphOrigin;
-        uniform float3 mapX;
-        uniform float3 mapY;
-        uniform float3 mapW;
-        uniform float outline;
-
-        float alphaAt(float2 p) { return glyph.eval(p).a; }
-        float shadowAt(float2 p) { return glyph.eval(p).a; }
-
-        half3 backgroundAt(float2 p) {
-            if (blurAmount <= 0.0) return clear.eval(p).rgb;
-            if (blurAmount >= 1.0) return blurred.eval(p).rgb;
-            return mix(clear.eval(p).rgb, blurred.eval(p).rgb, blurAmount);
-        }
-
-        half3 sidesAt(float2 p) {
-            if (blurAmount <= 0.0) return clear.eval(p).rgb;
-            if (blurAmount >= 1.0) return blurSides.eval(p).rgb;
-            return mix(clear.eval(p).rgb, blurSides.eval(p).rgb, blurAmount);
-        }
-
-        half4 main(float2 p) {
-            float spread = 1.5;
-            float a = alphaAt(p);
-            float2 edge = clamp(min(p - glyphOrigin, glyphSize - p + glyphOrigin) * 0.5, 0.0, 1.0);
-            float coverage = smoothstep(0.05, 0.25, a) * edge.x * edge.y;
-            float shadow = 0.0;
-            if (outline < 0.5 && shadowStrength > 0.0 && blurAmount > 0.0) {
-                float2 c = p + shadowOffset;
-                float2 ir = shadowRadius * 0.5;
-                float2 id = ir * 0.7071;
-                shadow = shadowAt(c) * 0.28;
-                shadow += (shadowAt(c + float2(ir.x, 0)) + shadowAt(c - float2(ir.x, 0))
-                    + shadowAt(c + float2(0, ir.y)) + shadowAt(c - float2(0, ir.y))
-                    + shadowAt(c + id) + shadowAt(c - id)
-                    + shadowAt(c + float2(id.x, -id.y)) + shadowAt(c + float2(-id.x, id.y))) * 0.09;
-                shadow = clamp(shadow, 0.0, 1.0) * (1.0 - a) * 0.5 * shadowStrength * blurAmount;
-            }
-            float alpha = coverage + shadow * (1.0 - coverage);
-            if (outline < 0.5 && alpha <= 0.0) return half4(0);
-            float3 pos = float3(p, 1);
-            float w = dot(mapW, pos);
-            w = abs(w) < 0.0001 ? 0.0001 : w;
-            float2 bg = float2(dot(mapX, pos), dot(mapY, pos)) / w;
-            float ar = alphaAt(p + float2(spread, 0));
-            float al = alphaAt(p - float2(spread, 0));
-            float au = alphaAt(p + float2(0, spread));
-            float ad = alphaAt(p - float2(0, spread));
-            float2 grad = float2(ar - al, au - ad);
-            float magnitude = length(grad);
-            float2 normal = magnitude > 0.001 ? grad / magnitude : float2(0, 1);
-            float rs = max(1.0, refractionWidth * mix(35.0, 70.0, dateLens));
-            float softAlpha = (a + alphaAt(p + float2(rs, 0)) + alphaAt(p - float2(rs, 0))
-                + alphaAt(p + float2(0, rs)) + ad) / 5.0;
-            float bulge = 1.0 - clamp(softAlpha, 0.0, 1.0);
-            float dw = dot(mapW.xy, normal);
-            float2 n = float2(dot(mapX.xy, normal) * w - dot(mapX, pos) * dw,
-                dot(mapY.xy, normal) * w - dot(mapY, pos) * dw) / (w * w);
-            n = length(n) > 0.0001 ? normalize(n) : float2(0, 1);
-            float fade = mix(1.0, dateFade, dateLens);
-            float2 offset = n * bulge * refraction * blurAmount * fade * 0.7 * wallpaperSize;
-            float2 split = n * chromatic * blurAmount * bulge * 2.0 * wallpaperSize.y;
-            half3 color = backgroundAt(bg + offset);
-            if (dateLens < 0.5 && chromatic * blurAmount > 0.0001) {
-                color.r = sidesAt(bg + offset + split).r;
-                color.b = sidesAt(bg + offset - split).b;
-            }
-            color = mix(color, tint.rgb, tintOpacity);
-            color = clamp((color - 0.5) * contrast + 0.5, 0.0, 1.0);
-            float2 rotated = float2(normal.x * rimTrig.x + normal.y * rimTrig.y,
-                normal.x * rimTrig.y - normal.y * rimTrig.x);
-            float light = sqrt(max(0.0, -rotated.x * rotated.y));
-            float dark = sqrt(max(0.0, rotated.x * rotated.y));
-            float rimAlpha = pow(clamp(a, 0.0, 1.0), 1.0 / max(rimWidth, 0.25));
-            float rimMask = smoothstep(0.02, 0.08, rimAlpha) * (1.0 - smoothstep(0.3, 0.4, rimAlpha));
-            float sharp = rimMask * smoothstep(0.0, 2.5, light) * 1.05;
-            float glowSpread = max(spread, softRim.y * 6.0);
-            float glowAlpha = (alphaAt(p + float2(glowSpread, 0)) + alphaAt(p - float2(glowSpread, 0))
-                + alphaAt(p + float2(0, glowSpread)) + alphaAt(p - float2(0, glowSpread))) * 0.25;
-            float glowFall = clamp(a - glowAlpha, 0.0, 1.0);
-            float glow = glowFall * glowFall * glowFall * smoothstep(0.3, 1.6, light) * 0.125 * softRim.x;
-            half3 surround = color / max(max(color.r, max(color.g, color.b)), 0.05);
-            half3 glowColor = mix(half3(1), clamp(surround, 0.0, 1.0), softRim.z);
-            float border = rimMask * smoothstep(0.0, 0.7, dark) * borderStrength * blurAmount * 0.7;
-            color = mix(color, half3(0), border);
-            color += (half3(sharp) + glowColor * glow * (1.0 - sharp)) * rimStrength * blurAmount * fade;
-            return half4(clamp(color, 0.0, 1.0) * coverage, alpha);
-        }
-    """
+/** 1 while the Liquid lens is on, else 0. */
+fun clockLensAmount(): Float = com.android.systemui.shared.clocks.clockLensAmount()
 
 /** [source] cropped to fill [width] x [height] around its centre, as the wallpaper is shown. */
 private fun centerCrop(source: Bitmap, width: Int, height: Int): Bitmap {

@@ -292,6 +292,10 @@ class ClockGlassController(private val host: View) :
     private val bitmapToText = Matrix()
     private val textToBitmap = Matrix()
     private val spaceToScreen = Matrix()
+    private val outer = Matrix()
+    private val hostOrigin = FloatArray(2)
+    // Compose layers are not in the View matrices the glass reads.
+    private var placement: FloatArray? = null
     private val values = FloatArray(9)
     private var observing: ViewTreeObserver? = null
     private var listening = false
@@ -380,6 +384,13 @@ class ClockGlassController(private val host: View) :
         update()
     }
 
+    fun setHostPlacement(left: Float, top: Float, scaleX: Float, scaleY: Float) {
+        val next = floatArrayOf(left, top, scaleX, scaleY)
+        if (placement?.contentEquals(next) == true) return
+        placement = next
+        update()
+    }
+
     fun setPreview(background: ClockGlass?, space: View) {
         preview = true
         previewBackground = background
@@ -450,6 +461,16 @@ class ClockGlassController(private val host: View) :
         val width = space?.width ?: metrics.widthPixels
         val height = space?.height ?: metrics.heightPixels
         if (width <= 0 || height <= 0) return
+        val place = placement?.takeIf { !preview }
+        if (place != null) {
+            if (!toGlobal(host, outer)) return
+            hostOrigin[0] = 0f
+            hostOrigin[1] = 0f
+            outer.mapPoints(hostOrigin)
+            outer.setTranslate(-hostOrigin[0], -hostOrigin[1])
+            outer.postScale(place[2], place[3])
+            outer.postTranslate(place[0], place[1])
+        }
         for (entry in entries) {
             val view = entry.view
             if (view.width <= 0 || view.height <= 0 || view.visibility != View.VISIBLE) continue
@@ -460,6 +481,7 @@ class ClockGlassController(private val host: View) :
             if (space != null && !toGlobal(space, spaceToScreen)) continue
             spaceToScreen.preScale(width.toFloat() / material.clear.width, height.toFloat() / material.clear.height)
             if (!toGlobal(view, textToScreen)) continue
+            if (place != null) textToScreen.postConcat(outer)
             textToScreen.preTranslate((view.compoundPaddingLeft - view.scrollX).toFloat(),
                 (view.totalPaddingTop - view.scrollY).toFloat())
             if (!textToScreen.invert(bitmapToText)) continue

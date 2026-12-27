@@ -19,6 +19,8 @@
 package com.android.systemui.keyguard.ui.view
 
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.os.DeadObjectException
 import android.util.Log
 import android.view.View
@@ -42,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 private val TAG = InWindowLauncherUnlockAnimationManager::class.simpleName
 private const val UNLOCK_ANIMATION_DURATION = 633L
 private const val UNLOCK_START_DELAY = 100L
+private const val HANDOFF_TIMEOUT_MS = 150L
 
 /**
  * Handles interactions between System UI and Launcher related to the in-window unlock animation.
@@ -64,6 +67,8 @@ constructor(
     private var handedOffClock: View? = null
     private var handedOffCustomClock: ClockStyle? = null
     private var handedOffAlpha = 1f
+    private val main = Handler(Looper.getMainLooper())
+    private val hideHandedOff = Runnable { handedOffClock?.alpha = 0f }
 
     private var launcherAnimationBound = false
 
@@ -74,6 +79,31 @@ constructor(
     var lockscreenSmartspace: View? = null
 
     private var launcherAnimationController: ILauncherUnlockAnimationController? = null
+
+    init {
+        this.clockFace?.launcherLink =
+            object : LockscreenClockFace.LauncherLink {
+                override fun requestClock(): Boolean {
+                    val launcher = launcherAnimationController ?: return false
+                    return try {
+                        launcher.dispatchSmartspaceStateToSysui()
+                        true
+                    } catch (e: android.os.RemoteException) {
+                        false
+                    }
+                }
+
+                override fun setClockHidden(hidden: Boolean) {
+                    try {
+                        launcherAnimationController?.setSmartspaceVisibility(
+                            if (hidden) View.INVISIBLE else View.VISIBLE
+                        )
+                    } catch (e: android.os.RemoteException) {
+                        Log.e(TAG, "Failed to hide the launcher clock", e)
+                    }
+                }
+            }
+    }
 
     /**
      * Whether we've called [ILauncherUnlockAnimationController.prepareForUnlock], and have *not*
@@ -115,6 +145,8 @@ constructor(
      */
     override fun onLauncherSmartspaceStateUpdated(state: SmartspaceState?) {
         interactor.setLauncherSmartspaceState(state)
+        // Sent once the launcher has drawn the clock's first frame.
+        main.post { if (handedOffClock != null) hideNow() }
     }
 
     /**
@@ -205,11 +237,18 @@ constructor(
 
     private fun hide(view: View) {
         if (handedOffClock == null) handedOffAlpha = view.alpha
-        view.alpha = 0f
         handedOffClock = view
+        main.removeCallbacks(hideHandedOff)
+        main.postDelayed(hideHandedOff, HANDOFF_TIMEOUT_MS)
+    }
+
+    private fun hideNow() {
+        main.removeCallbacks(hideHandedOff)
+        hideHandedOff.run()
     }
 
     private fun restoreClock() {
+        main.removeCallbacks(hideHandedOff)
         handedOffClock?.alpha = handedOffAlpha
         // Opacity/doze state may have changed while the launcher owned the clock.
         handedOffCustomClock?.restoreAfterHandoff()

@@ -29,6 +29,8 @@ import com.android.systemui.keyguard.shared.model.KeyguardState.DOZING
 import com.android.systemui.keyguard.shared.model.KeyguardState.GONE
 import com.android.systemui.keyguard.shared.model.KeyguardState.LOCKSCREEN
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
+import com.android.systemui.penguin.LockscreenStack
+import com.android.systemui.penguin.NowBarStack
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockId
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -113,7 +115,14 @@ constructor(
             combine(
                 keyguardClockRepository.forcedClockSize,
                 shadeModeInteractor.isFullWidthShade,
-                areAnyNotificationsPresent,
+                // Notifications folded into the now bar leave the clock its room until opened.
+                combine(
+                    areAnyNotificationsPresent,
+                    NowBarStack.holdsAll,
+                    LockscreenStack.expanded,
+                ) { any, inBar, open ->
+                    any && (!inBar || open)
+                },
                 mediaCarouselInteractor.hasActiveMedia,
                 keyguardInteractor.isDozing,
             ) { forcedClockSize, isFullWidthShade, hasNotifs, hasMedia, isDozing ->

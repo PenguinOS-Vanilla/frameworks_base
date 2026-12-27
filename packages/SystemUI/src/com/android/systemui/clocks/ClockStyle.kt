@@ -19,6 +19,7 @@ import android.graphics.Color
 import android.graphics.Color.colorToHSV
 import android.graphics.Color.HSVToColor
 import android.graphics.LinearGradient
+import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.session.PlaybackState
@@ -42,6 +43,7 @@ import android.widget.TextView
 import com.android.systemui.Dependency
 import com.android.systemui.clocks.glass.ClockGlassController
 import com.android.systemui.clocks.glass.ClockGlassStyle
+import com.android.systemui.clocks.glass.ClockGlassWallpaper
 import com.android.systemui.keyguard.ui.view.CLOCK_GLASS_CLOCK_ONLY_SETTING
 import com.android.systemui.qs.shared.style.LiquidGlass
 import com.android.systemui.keyguard.ui.view.CLOCK_GLASS_SETTING
@@ -49,6 +51,7 @@ import com.android.systemui.media.MediaSessionManager
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.res.R
 import com.android.systemui.tuner.TunerService
+import com.android.systemui.weather.CosWeather
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -96,6 +99,10 @@ class ClockStyle @JvmOverloads constructor(
 
     /** Lunaris' clock glass: each digit filled with the blurred wallpaper behind it. */
     private val textGlass = ClockGlassController(this)
+
+    /** Where Compose draws this clock in the window, with its layer scale, for the glass. */
+    fun setGlassPlacement(left: Float, top: Float, scaleX: Float, scaleY: Float) =
+        textGlass.setHostPlacement(left, top, scaleX, scaleY)
     private var textGlassEnabled = false
     private var textGlassClockOnly = false
     // Penguin Laboratory's lock screen blur, in percent of the glass's own.
@@ -104,6 +111,14 @@ class ClockStyle @JvmOverloads constructor(
     private fun ClockGlassStyle.lockBlurred() = copy(blurRadius = blurRadius * lockBlur / 100)
     private var albumArtColorEnabled = false
     private var currentAlbumColor: Int? = null
+    private var mediaPlaying = false
+
+    private val wallpaperColorListener = Runnable {
+        if (colorMode == COLOR_MODE_WALLPAPER || (textGlassEnabled && textGlassClockOnly)) {
+            applyClockColors()
+        }
+    }
+    private var besideGlassColor: Int? = null
 
     private var lastUpdateTimeMillis = 0L
     private var isDozing = false
@@ -172,9 +187,9 @@ class ClockStyle @JvmOverloads constructor(
     // MediaSessionManager notifies on a background thread.
     private val mediaDataListener = object : MediaSessionManager.MediaDataListener {
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == PlaybackState.STATE_PLAYING) return
             handler.post {
-                currentAlbumColor = null
+                // The colour is kept: it is not sent again when the same track resumes.
+                mediaPlaying = state == PlaybackState.STATE_PLAYING
                 if (albumArtColorEnabled) applyClockColors()
             }
         }
@@ -220,6 +235,8 @@ class ClockStyle @JvmOverloads constructor(
             LiquidGlass.LOCK_BLUR,
         )
         if (!forHome) statusBarStateController.addCallback(statusBarStateListener)
+        ClockWallpaperColor.listen(context, wallpaperColorListener)
+        ClockGlassWallpaper.listen(context, wallpaperColorListener)
         if (albumArtColorEnabled) {
             MediaSessionManager.get().addListener(mediaDataListener)
         }
@@ -254,6 +271,8 @@ class ClockStyle @JvmOverloads constructor(
 
         statusBarStateController.removeCallback(statusBarStateListener)
         tunerService.removeTunable(this)
+        ClockWallpaperColor.unlisten(wallpaperColorListener)
+        ClockGlassWallpaper.unlisten(wallpaperColorListener)
         runCatching { MediaSessionManager.get().removeListener(mediaDataListener) }
         handler.removeCallbacks(burnInProtectionRunnable)
         handler.removeCallbacks(aodTickRunnable)
@@ -593,8 +612,8 @@ class ClockStyle @JvmOverloads constructor(
         view.alpha = effective / 100f
     }
 
-    private fun resolveClockColor(): Int {
-        if (albumArtColorEnabled) {
+    private fun resolveClockColor(albumArt: Boolean = true): Int {
+        if (albumArt && albumArtColorEnabled && mediaPlaying) {
             currentAlbumColor?.let {
                 return boostSaturation(it)
             }
@@ -604,8 +623,68 @@ class ClockStyle @JvmOverloads constructor(
                 resources.getIdentifier("system_accent1_100", "color", "android")
             )
             COLOR_MODE_CUSTOM -> customColor
+            COLOR_MODE_WALLPAPER -> ClockWallpaperColor.get(
+                context,
+                ActivityManager.getCurrentUser(),
+                if (forHome) WallpaperManager.FLAG_SYSTEM else WallpaperManager.FLAG_LOCK,
+                textRegionInWindow(),
+            ) ?: context.getColor(android.R.color.white)
             else -> context.getColor(android.R.color.white)
         }
+    }
+
+    private val shadedTexts = HashSet<TextView>()
+
+    private fun setPlainColor(view: TextView, besideGlass: Boolean) {
+        view.setTextColor(if (besideGlass) resolveColorBesideGlass() else resolveClockColor())
+        if (besideGlass) {
+            view.setShadowLayer(3f * resources.displayMetrics.density, 0f, 0f, BESIDE_GLASS_SHADOW)
+            shadedTexts.add(view)
+        }
+    }
+
+    private fun clearShadows() {
+        shadedTexts.forEach { it.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT) }
+        shadedTexts.clear()
+    }
+
+    private fun resolveColorBesideGlass(): Int {
+        if (colorMode == COLOR_MODE_ACCENT || colorMode == COLOR_MODE_CUSTOM) {
+            return resolveClockColor(albumArt = false)
+        }
+        val picture = ClockGlassWallpaper.get(
+            context,
+            ActivityManager.getCurrentUser(),
+            intArrayOf(ClockGlassStyle().lockBlurred().blurRadius),
+            if (forHome) WallpaperManager.FLAG_SYSTEM else WallpaperManager.FLAG_LOCK,
+        )?.clear
+        val region = textRegionInWindow()
+        if (picture != null && region != null) {
+            val metrics = resources.displayMetrics
+            ClockWallpaperColor
+                .behind(picture, region, metrics.widthPixels, metrics.heightPixels)
+                ?.let { besideGlassColor = it }
+        }
+        return besideGlassColor ?: context.getColor(android.R.color.white)
+    }
+
+    /** Where the clock's text is drawn in the window when awake, or null before it is laid out. */
+    private fun textRegionInWindow(): Rect? {
+        val clock = currentClockView ?: return null
+        if (!isAttachedToWindow || clock.width <= 0) return null
+        val host = IntArray(2).also { getLocationInWindow(it) }
+        val (clockX, clockY) = getOffsetWithinAncestor(clock, this)
+        val scale = getScaleFactor()
+        val region = Rect()
+        for (text in textClocks + styledTextViews) {
+            if (text.width <= 0 || text.height <= 0 || text.rotation != 0f) continue
+            val (x, y) = getOffsetWithinAncestor(text, clock)
+            val left = host[0] + clockX + clock.pivotX + (x - clock.pivotX) * scale
+            val top = host[1] + clockY + y * scale
+            region.union(left.toInt(), top.toInt(), (left + text.width * scale).toInt(),
+                (top + text.height * scale).toInt())
+        }
+        return region.takeIf { !it.isEmpty }
     }
 
     private fun boostSaturation(color: Int, amount: Float = 0.20f): Int {
@@ -675,6 +754,8 @@ class ClockStyle @JvmOverloads constructor(
         val listener = View.OnLayoutChangeListener { v, l, t, r, b, ol, ot, oR, ob ->
             if (r - l != oR - ol || b - t != ob - ot) {
                 if (gradientEnabled) applyClockColors()
+                // The host is placed only after this layout.
+                handler.post(wallpaperColorListener)
             }
         }
         clockSizeListener = listener
@@ -689,6 +770,7 @@ class ClockStyle @JvmOverloads constructor(
         textGlass.userId = ActivityManager.getCurrentUser()
         try {
             applyClockColorsToViews()
+            tintCosWeatherIcon()
         } finally {
             textGlass.commit()
         }
@@ -699,6 +781,7 @@ class ClockStyle @JvmOverloads constructor(
         val whiteColor = context.getColor(android.R.color.white)
         val useGlass = textGlassEnabled
         val useGradient = gradientEnabled && !isDozing && !useGlass
+        clearShadows()
         for (i in textClocks.indices) {
             val tc = textClocks[i]
             (tc.getTag(R.id.original_typeface) as? Typeface)?.let { tc.typeface = it }
@@ -724,7 +807,7 @@ class ClockStyle @JvmOverloads constructor(
                 }
                 else -> {
                     clearGradientFromView(tc)
-                    tc.setTextColor(resolveClockColor())
+                    setPlainColor(tc, besideGlass = useGlass)
                 }
             }
             if (glassHere) {
@@ -761,7 +844,7 @@ class ClockStyle @JvmOverloads constructor(
                 }
                 else -> {
                     clearGradientFromView(tv)
-                    tv.setTextColor(resolveClockColor())
+                    setPlainColor(tv, besideGlass = useGlass)
                 }
             }
             if (glassHere) {
@@ -771,6 +854,15 @@ class ClockStyle @JvmOverloads constructor(
                     else ClockGlassStyle()).lockBlurred(),
                 )
             }
+        }
+    }
+
+    private fun tintCosWeatherIcon() {
+        val frame = currentClockView ?: return
+        val icon = frame.findViewById<ImageView?>(R.id.weather_image) ?: return
+        if (icon.tag != CosWeather.TAG) return
+        frame.findViewById<TextView?>(R.id.weather_text)?.let {
+            icon.setColorFilter(it.currentTextColor)
         }
     }
 
@@ -979,6 +1071,7 @@ class ClockStyle @JvmOverloads constructor(
     }
 
     companion object {
+        private const val BESIDE_GLASS_SHADOW = 0x59000000
         private val attached = ArrayList<ClockStyle>()
 
         @JvmStatic
@@ -1103,6 +1196,7 @@ class ClockStyle @JvmOverloads constructor(
         const val COLOR_MODE_DEFAULT = "default"
         const val COLOR_MODE_ACCENT = "accent"
         const val COLOR_MODE_CUSTOM = "custom"
+        const val COLOR_MODE_WALLPAPER = "wallpaper"
 
         private const val DOZE_PULSE_ACTION = "com.android.systemui.doze.pulse"
 

@@ -5,6 +5,7 @@
 
 package com.android.systemui.keyguard.ui.preview
 
+import android.app.ActivityManager
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
@@ -13,7 +14,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.Picture
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Bundle
@@ -30,16 +31,25 @@ import android.view.LayoutInflater
 import android.view.SurfaceControlViewHost
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.drawable.toBitmap
 import com.android.keyguard.ClockEventController
 import com.android.systemui.clocks.ClockStyle
+import com.android.systemui.clocks.glass.ClockGlassWallpaper
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
+import com.android.systemui.keyguard.ui.view.CLOCK_GLASS_CLOCK_ONLY_SETTING
+import com.android.systemui.keyguard.ui.view.CLOCK_GLASS_SETTING
+import com.android.systemui.keyguard.ui.view.ClockGlassWallpaper as HomeGlassWallpaper
+import com.android.systemui.keyguard.ui.view.clockLensAmount
 import com.android.systemui.penguin.LockscreenClockFace
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
 import com.android.systemui.plugins.keyguard.ui.clocks.ThemeConfig
+import com.android.systemui.qs.shared.style.LiquidGlass
 import com.android.systemui.res.R
+import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shared.clocks.ClockRegistry
+import com.android.systemui.weather.CosWeatherSource
 import java.util.Optional
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -47,6 +57,9 @@ import javax.inject.Inject
 import javax.inject.Provider
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 @SysUISingleton
 class HomeClockRenderer
@@ -56,6 +69,9 @@ constructor(
     private val clockRegistry: ClockRegistry,
     private val clockEvents: Provider<ClockEventController>,
     private val clockInteractor: KeyguardClockInteractor,
+    private val weatherSource: CosWeatherSource,
+    private val shadeInteractor: ShadeInteractor,
+    @Application private val scope: CoroutineScope,
     clockFace: Optional<LockscreenClockFace>,
 ) {
     private val clockFace = clockFace.orElse(null)
@@ -96,12 +112,46 @@ constructor(
         private var events: ClockEventController? = null
         private var fluid = false
         private var closed = false
+        // The glass last sent; its pictures go to the launcher only when it changes.
+        private var sentGlass: Any? = null
+        private val weatherUpdates =
+            scope.launch { weatherSource.weather.collect { main.post { sendState() } } }
+
+        private val shadeUpdates =
+            scope.launch {
+                var open = false
+                var turn = 0f
+                combine(shadeInteractor.shadeExpansion, shadeInteractor.qsExpansion) { shade, qs ->
+                        (shade + qs).coerceIn(0f, 1f)
+                    }
+                    .collect { shown ->
+                        turn = if (open) maxOf(turn, shown) else minOf(turn, shown)
+                        val turned =
+                            if (open) shown < turn - SHADE_TURN else shown > turn + SHADE_TURN
+                        if (turned) {
+                            open = !open
+                            turn = shown
+                            sendShadeOpen(open)
+                        }
+                    }
+            }
+
+        private val send = Runnable { sendState() }
+        private val sendSettled = Runnable {
+            main.removeCallbacks(send)
+            main.postDelayed(send, TICK_SETTLE_MS)
+        }
+
+        private val lookObserver =
+            object : ContentObserver(main) {
+                override fun onChange(selfChange: Boolean) = sendSettled.run()
+            }
 
         private val ticker =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     clock?.largeClock?.events?.onTimeTick()
-                    frame.postDelayed({ sendState() }, TICK_SETTLE_MS)
+                    sendSettled.run()
                 }
             }
 
@@ -132,6 +182,15 @@ constructor(
                 false,
                 styleObserver,
             )
+            for (key in LOOK_KEYS) {
+                context.contentResolver.registerContentObserver(
+                    Settings.Secure.getUriFor(key),
+                    false,
+                    lookObserver,
+                )
+            }
+            ClockGlassWallpaper.listen(context, sendSettled)
+            HomeGlassWallpaper.listen(context, sendSettled)
             clockRegistry.registerClockChangeListener(faceListener)
             runCatching { client?.binder?.linkToDeath({ main.post { close() } }, 0) }
         }
@@ -180,18 +239,61 @@ constructor(
                 }
             }
             sendState()
+            sendSettled.run()
         }
 
         private fun sendState() {
             val client = client ?: return
+            if (closed) return
+            val weather = weatherSource.weather.value.takeIf { fluid }
             val state =
                 Bundle().apply {
                     putBoolean(KEY_FLUID, fluid)
+                    if (weather != null) {
+                        putString(KEY_WEATHER, weather.temperature)
+                        putParcelable(
+                            KEY_WEATHER_ICON,
+                            weather.icon.toBitmap(WEATHER_ICON_PX, WEATHER_ICON_PX),
+                        )
+                    }
+                    if (fluid) putGlass(this)
                     frame.contentRect()?.let { putParcelable(KEY_CLOCK_RECT, it) }
                     frame.snapshot()?.let { putParcelable(KEY_SNAPSHOT, it) }
                 }
             try {
                 client.send(Message.obtain(null, MSG_STATE).apply { data = state })
+            } catch (e: RemoteException) {
+                main.post { close() }
+            }
+        }
+
+        /** Off sends just the flag; the pictures go only when the material changed. */
+        private fun putGlass(state: Bundle) {
+            val resolver = context.contentResolver
+            val user = ActivityManager.getCurrentUser()
+            val on = Settings.Secure.getIntForUser(resolver, CLOCK_GLASS_SETTING, 0, user) != 0
+            state.putBoolean(KEY_GLASS, on)
+            if (!on) {
+                sentGlass = null
+                return
+            }
+            state.putBoolean(
+                KEY_GLASS_CLOCK_ONLY,
+                Settings.Secure.getIntForUser(resolver, CLOCK_GLASS_CLOCK_ONLY_SETTING, 0, user) != 0,
+            )
+            state.putFloat(KEY_GLASS_LENS, clockLensAmount())
+            val material = HomeGlassWallpaper.currentHome(context) ?: return
+            if (material === sentGlass) return
+            sentGlass = material
+            state.putParcelable(KEY_GLASS_CLEAR, material.clear)
+            state.putParcelable(KEY_GLASS_BLURRED, material.blurred)
+            state.putInt(KEY_GLASS_SCREEN_WIDTH, material.screenWidth)
+            state.putInt(KEY_GLASS_SCREEN_HEIGHT, material.screenHeight)
+        }
+
+        private fun sendShadeOpen(open: Boolean) {
+            try {
+                client?.send(Message.obtain(null, MSG_SHADE, if (open) 1 else 0, 0))
             } catch (e: RemoteException) {
                 main.post { close() }
             }
@@ -212,8 +314,14 @@ constructor(
         private fun close() {
             if (closed) return
             closed = true
+            weatherUpdates.cancel()
+            shadeUpdates.cancel()
             runCatching { context.unregisterReceiver(ticker) }
             context.contentResolver.unregisterContentObserver(styleObserver)
+            context.contentResolver.unregisterContentObserver(lookObserver)
+            ClockGlassWallpaper.unlisten(sendSettled)
+            HomeGlassWallpaper.unlisten(sendSettled)
+            main.removeCallbacks(send)
             clockRegistry.unregisterClockChangeListener(faceListener)
             events?.clock = null
             events?.unregisterListeners()
@@ -302,11 +410,15 @@ constructor(
         fun snapshot(): Bitmap? {
             val clock = content() ?: return null
             if (clock.width <= 0 || clock.height <= 0) return null
+            // The clock glass shader cannot be drawn into a bitmap directly.
             return runCatching {
-                    Bitmap.createBitmap(clock.width, clock.height, Bitmap.Config.ARGB_8888).also {
-                        clock.draw(Canvas(it))
-                    }
+                    val picture = Picture()
+                    clock.draw(picture.beginRecording(clock.width, clock.height))
+                    picture.endRecording()
+                    Bitmap.createBitmap(
+                        picture, clock.width, clock.height, Bitmap.Config.ARGB_8888)
                 }
+                .onFailure { Log.e(TAG, "Could not draw the home clock", it) }
                 .getOrNull()
         }
     }
@@ -323,9 +435,37 @@ constructor(
         const val KEY_FLUID = "fluid"
         const val KEY_CLOCK_RECT = "clock_rect"
         const val KEY_SNAPSHOT = "snapshot"
+        const val KEY_WEATHER = "weather"
+        const val KEY_WEATHER_ICON = "weather_icon"
+        const val KEY_GLASS = "glass"
+        const val KEY_GLASS_CLOCK_ONLY = "glass_clock_only"
+        const val KEY_GLASS_LENS = "glass_lens"
+        const val KEY_GLASS_CLEAR = "glass_clear"
+        const val KEY_GLASS_BLURRED = "glass_blurred"
+        const val KEY_GLASS_SCREEN_WIDTH = "glass_screen_width"
+        const val KEY_GLASS_SCREEN_HEIGHT = "glass_screen_height"
+        private const val WEATHER_ICON_PX = 96
         const val MSG_STATE = 1
         const val MSG_RESIZE = 2
         const val MSG_DESTROY = 3
+        const val MSG_SHADE = 4
+        private const val SHADE_TURN = 0.02f
         private const val TICK_SETTLE_MS = 300L
+        private val LOOK_KEYS =
+            listOf(
+                ClockStyle.CLOCK_COLOR_MODE_KEY,
+                ClockStyle.CLOCK_CUSTOM_COLOR_KEY,
+                ClockStyle.CLOCK_TEXT_OPACITY_KEY,
+                ClockStyle.CLOCK_SIZE_KEY,
+                ClockStyle.CLOCK_ALBUM_ART_COLOR_KEY,
+                ClockStyle.CLOCK_GRADIENT_ENABLED_KEY,
+                ClockStyle.CLOCK_GRADIENT_COLOR_START_KEY,
+                ClockStyle.CLOCK_GRADIENT_COLOR_END_KEY,
+                ClockStyle.CLOCK_GRADIENT_ANCHOR_Y_KEY,
+                ClockStyle.CLOCK_GRADIENT_RADIUS_KEY,
+                CLOCK_GLASS_SETTING,
+                CLOCK_GLASS_CLOCK_ONLY_SETTING,
+                LiquidGlass.LOCK_BLUR,
+            )
     }
 }

@@ -246,7 +246,7 @@ constructor(
  */
 /** Tells the depth wallpaper where this clock is, so its subject is drawn only over it. */
 @Composable
-private fun Modifier.depthClockArea(): Modifier {
+internal fun Modifier.depthClockArea(): Modifier {
     val owner = remember { Any() }
     DisposableEffect(owner) { onDispose { DepthSubject.get()?.setClockBounds(owner, null) } }
     return onGloballyPositioned {
