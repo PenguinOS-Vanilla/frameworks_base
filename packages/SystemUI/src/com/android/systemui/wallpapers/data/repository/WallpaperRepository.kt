@@ -45,6 +45,7 @@ import com.android.systemui.user.data.repository.UserRepository
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
 import com.android.systemui.utils.coroutines.flow.mapLatestConflated
+import com.android.systemui.wallpapers.LightSweepWallpaper
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -137,11 +138,18 @@ constructor(
                     )
                     .onStart { emit(Unit) },
                 configurationInteractor.onAnyConfigurationChange,
-                ::Pair,
-            )
-            .map {
+                lockscreenWallpaperInfo,
+            ) { _, _, info ->
+                info
+            }
+            .map { info ->
+                // The light sweep is made for the always-on display, so there it is on by default.
+                val default = if (LightSweepWallpaper.isShownBy(info)) 1 else 0
                 val wallpaperEnabled =
-                    secureSettings.getInt(Settings.Secure.DOZE_ALWAYS_ON_WALLPAPER_ENABLED, 0) == 1
+                    secureSettings.getInt(
+                        Settings.Secure.DOZE_ALWAYS_ON_WALLPAPER_ENABLED,
+                        default,
+                    ) == 1
                 wallpaperEnabled && configEnabled()
             }
             .flowOn(bgDispatcher)

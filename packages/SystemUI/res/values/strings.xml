@@ -5095,4 +5095,9 @@
     <!-- Subtitle of a classic Bluetooth audio sharing device [CHAR LIMIT=40] -->
     <string name="media_output_dialog_bluetooth_sharing">Sharing audio · <xliff:g id="codec" example="AAC">%1$s</xliff:g></string>
     <string name="media_output_dialog_bluetooth_sharing_connecting">Connecting audio devices…</string>
+
+    <!-- Name of the built-in wallpaper that changes colour when unlocking [CHAR LIMIT=30] -->
+    <string name="light_sweep_wallpaper_label">Light sweep</string>
+    <!-- Description of the built-in wallpaper that changes colour when unlocking [CHAR LIMIT=NONE] -->
+    <string name="light_sweep_wallpaper_description">Gold when locked, blue when unlocked, green while charging</string>
 </resources>
