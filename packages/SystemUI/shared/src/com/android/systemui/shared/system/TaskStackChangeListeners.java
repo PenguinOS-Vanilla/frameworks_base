@@ -97,7 +97,7 @@ public class TaskStackChangeListeners {
      * This should be called on the main thread.
      */
     public void registerTaskStackListener(TaskStackChangeListener listener) {
-        synchronized (mImpl) {
+        synchronized (mImpl.mTaskStackListeners) {
             mImpl.addListener(listener);
         }
     }
@@ -107,7 +107,7 @@ public class TaskStackChangeListeners {
      * This should be called on the main thread.
      */
     public void unregisterTaskStackListener(TaskStackChangeListener listener) {
-        synchronized (mImpl) {
+        synchronized (mImpl.mTaskStackListeners) {
             mImpl.removeListener(listener);
         }
     }
